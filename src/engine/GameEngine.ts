@@ -139,8 +139,22 @@ export class GameEngine {
     }
   }
 
+  setTouchSteering(value: number | null): void {
+    this.inputManager.touch.setSteering(value);
+  }
+
   clearTouchControls(): void {
     this.inputManager.touch.clear();
+  }
+
+  setCameraMode(mode: CameraMode): void {
+    if (this.cameraManager.getMode() === mode) {
+      return;
+    }
+    this.cameraManager.setMode(mode);
+    this.sceneManager.vehicleVisuals.setCameraMode(mode);
+    this.audio.playUiClick();
+    this.uiCallbacks.onCameraModeChange(mode);
   }
 
   toggleCamera(): void {
@@ -150,11 +164,30 @@ export class GameEngine {
     this.uiCallbacks.onCameraModeChange(mode);
   }
 
+  setHeadlights(on: boolean): void {
+    if (this.sceneManager.vehicleVisuals.getHeadlightsOn() === on) {
+      return;
+    }
+    this.sceneManager.vehicleVisuals.setHeadlights(on);
+    this.audio.playUiClick();
+    this.uiCallbacks.onHeadlightsChange(on);
+  }
+
   toggleHeadlights(): void {
     const next = !this.sceneManager.vehicleVisuals.getHeadlightsOn();
     this.sceneManager.vehicleVisuals.setHeadlights(next);
     this.audio.playUiClick();
     this.uiCallbacks.onHeadlightsChange(next);
+  }
+
+  setWeatherMode(mode: WeatherMode): void {
+    if (this.weatherManager.getMode() === mode) {
+      return;
+    }
+    this.weatherManager.setMode(mode, 1.2);
+    this.audio.playUiClick();
+    this.uiCallbacks.onWeatherModeChange(mode);
+    this.updateWorldDiagnostics();
   }
 
   cycleWeather(): void {
@@ -217,6 +250,7 @@ export class GameEngine {
     }
     this.audio.unlock();
     this.audio.playUiClick();
+    this.tryLockLandscape();
     this.started = true;
     this.userPaused = false;
     this.lastRecordedRunMeters = 0;
@@ -622,6 +656,21 @@ export class GameEngine {
       }
     }
   };
+
+  private tryLockLandscape(): void {
+    if (typeof window === 'undefined' || !window.matchMedia?.('(pointer: coarse)').matches) {
+      return;
+    }
+    const orientation = window.screen?.orientation as
+      | (ScreenOrientation & { lock?: (orientation: string) => Promise<void> })
+      | undefined;
+    if (orientation?.lock) {
+      void orientation.lock('landscape').catch(() => {
+        // Browsers like iOS Safari reject orientation.lock outside fullscreen/PWA mode.
+        // OrientationOverlay handles portrait guidance gracefully as a fallback.
+      });
+    }
+  }
 
   private clearRecoveryTimer(): void {
     if (this.recoveryTimerId !== null) {

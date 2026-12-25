@@ -59,4 +59,31 @@ describe('InputManager (keyboard + multitouch abstraction)', () => {
     expect(input.touch.activeCount).toBe(0);
     expect(input.read().throttle).toBe(0);
   });
+
+  it('supports continuous analog steering from the steering wheel and resets on clear', () => {
+    const input = new InputManager();
+    input.touch.press(1, 'throttle');
+    input.touch.setSteering(0.42);
+    expect(input.touch.activeCount).toBe(2);
+    expect(input.read()).toEqual({
+      throttle: 1,
+      brake: 0,
+      steering: 0.42,
+      handbrake: 0,
+    });
+
+    // Clamps out-of-range analog steering safely.
+    input.touch.setSteering(-1.8);
+    expect(input.read().steering).toBe(-1);
+
+    // Clearing removes both analog steering and active pedal pointers.
+    input.touch.clear();
+    expect(input.touch.activeCount).toBe(0);
+    expect(input.read()).toEqual({
+      throttle: 0,
+      brake: 0,
+      steering: 0,
+      handbrake: 0,
+    });
+  });
 });

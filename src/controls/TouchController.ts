@@ -8,6 +8,7 @@ export type TouchControlAction = 'left' | 'right' | 'throttle' | 'brake';
  */
 export class TouchController {
   private readonly activePointers = new Map<number, TouchControlAction>();
+  private analogSteering: number | null = null;
 
   press(pointerId: number, action: TouchControlAction): void {
     this.activePointers.set(pointerId, action);
@@ -17,12 +18,22 @@ export class TouchController {
     this.activePointers.delete(pointerId);
   }
 
+  /** Continuous analog steering in [-1, 1] from the on-screen steering wheel, or null when idle. */
+  setSteering(value: number | null): void {
+    if (value === null || !Number.isFinite(value)) {
+      this.analogSteering = null;
+      return;
+    }
+    this.analogSteering = Math.max(-1, Math.min(1, value));
+  }
+
   clear(): void {
     this.activePointers.clear();
+    this.analogSteering = null;
   }
 
   get activeCount(): number {
-    return this.activePointers.size;
+    return this.activePointers.size + (this.analogSteering !== null ? 1 : 0);
   }
 
   read(): VehicleInput {
@@ -51,7 +62,7 @@ export class TouchController {
     return {
       throttle,
       brake,
-      steering: right - left,
+      steering: this.analogSteering !== null ? this.analogSteering : right - left,
       handbrake: 0,
     };
   }

@@ -1,10 +1,10 @@
 import { useEffect, useRef } from 'react';
 import { GameEngine } from '../engine/GameEngine.ts';
 import { useGameStore } from '../state/gameStore.ts';
-import { AudioPanel } from '../ui/AudioPanel.tsx';
 import { ContextFallback } from '../ui/ContextFallback.tsx';
 import { DiagnosticsOverlay } from '../ui/DiagnosticsOverlay.tsx';
 import { HUD } from '../ui/HUD.tsx';
+import { OrientationOverlay } from '../ui/OrientationOverlay.tsx';
 import { PauseMenu } from '../ui/PauseMenu.tsx';
 import { StartMenu } from '../ui/StartMenu.tsx';
 import { TouchControls } from '../ui/TouchControls.tsx';
@@ -62,10 +62,10 @@ export function App() {
       <canvas ref={canvasRef} className="render-canvas" data-testid="render-canvas" />
       <StartMenu engineRef={engineRef} />
       <HUD engineRef={engineRef} />
-      <AudioPanel engineRef={engineRef} />
       <DiagnosticsOverlay engineRef={engineRef} />
       <TouchControls engineRef={engineRef} />
       <PauseMenu engineRef={engineRef} />
+      <OrientationOverlay />
       <ContextFallback />
     </main>
   );
