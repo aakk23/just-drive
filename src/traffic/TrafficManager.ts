@@ -1,0 +1,590 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import {
+  createHeadlightCoronaTexture,
+  createHeadlightGlowTexture,
+  createTaillightHaloTexture,
+} from '../environment/ProceduralTextures.ts';
+import { createSeededRandom, type RoadSpline } from '../world/RoadSpline.ts';
+import type { OriginRebaser } from '../world/OriginRebaser.ts';
+import {
+  DEFAULT_WORLD_SEED,
+  LANE_WIDTH_M,
+  SEGMENT_LENGTH_M,
+  type RoadFrame,
+  type Vec3,
+} from '../world/types.ts';
+
+export interface TrafficVehicleState {
+  id: number;
+  arcLengthS: number;
+  direction: 1 | -1; // 1 = same direction (+lane), -1 = oncoming (-lane)
+  laneOffset: number;
+  speedMs: number;
+  impactedTimer: number; // > 0 after player collision so physics drives spin/deflection
+}
+
+export interface TrafficColliderTargetInput {
+  id: number;
+  spawnPos: Vec3;
+  spawnYaw: number;
+  spawnVel: Vec3;
+  targetPos: Vec3;
+  targetYaw: number;
+  targetVel: Vec3;
+  driveEnabled: boolean;
+}
+
+export interface TrafficBodyStateInput {
+  id: number;
+  position: Vec3;
+  yaw: number;
+  linearVelocity: Vec3;
+}
+
+interface TrafficModelSpec {
+  url: string;
+  rotY: number; // Rotate model so nose faces -Z
+  targetLengthM: number;
+  frontZ: number; // Scaled front face Z (negative)
+  rearZ: number; // Scaled rear face Z (positive)
+  lightY: number;
+  lightHalfX: number;
+  rearLightY: number;
+  rearLightHalfX: number;
+}
+
+interface LoadedTrafficTemplate {
+  spec: TrafficModelSpec;
+  scene: THREE.Group;
+  geometries: THREE.BufferGeometry[];
+  materials: THREE.Material[];
+  envMaterials: THREE.MeshStandardMaterial[];
+}
+
+const TRAFFIC_MODEL_SPECS: readonly TrafficModelSpec[] = [
+  {
+    url: '/models/golf_mk1.glb',
+    rotY: Math.PI, // Measured in scene space: +Z forward (HeadLight at z=+0.018, TailLight at z=-0.017)
+    targetLengthM: 3.85,
+    frontZ: -1.89,
+    rearZ: 1.89,
+    lightY: 0.27,
+    lightHalfX: 0.58,
+    rearLightY: 0.30,
+    rearLightHalfX: 0.51,
+  },
+  {
+    url: '/models/golf_mk4.glb',
+    rotY: Math.PI, // Measured in scene space (after group1 transform): +Z forward (grille at z=+0.020, rear at z=-0.018)
+    targetLengthM: 4.18,
+    frontZ: -2.06,
+    rearZ: 1.98,
+    lightY: 0.31,
+    lightHalfX: 0.66,
+    rearLightY: 0.46,
+    rearLightHalfX: 0.62,
+  },
+];
+
+const MAX_TRAFFIC_VEHICLES = 3; // PRD §5.5: rare ambient encounters (0–3 visible)
+const MIN_SPAWN_GAP_S = 240;
+const MAX_SPAWN_GAP_S = 480;
+const DESPAWN_BEHIND_M = 140;
+const DESPAWN_AHEAD_M = 950;
+const TRAFFIC_BODY_CENTER_OFFSET_Y = 0.66;
+
+function wrapAngleRad(a: number): number {
+  let r = a % (Math.PI * 2);
+  if (r > Math.PI) r -= Math.PI * 2;
+  if (r < -Math.PI) r += Math.PI * 2;
+  return r;
+}
+
+/**
+ * Rare ambient highway traffic powered by real dynamic Rapier rigid bodies (0–3 nearby)
+ * and the user's Volkswagen Golf GTI Mk1 & Golf R32 Mk4 GLBs (with clean low-poly fallback).
+ *
+ * Uses soft radial corona glows & feathered beam textures (no boxy headlight planes!).
+ */
+export class TrafficManager {
+  readonly group = new THREE.Group();
+  private readonly spline: RoadSpline;
+  private readonly rebaser: OriginRebaser;
+  private readonly rand: () => number;
+
+  private readonly bodyGeo: THREE.BoxGeometry;
+  private readonly cabinGeo: THREE.BoxGeometry;
+  private readonly coronaGeo: THREE.PlaneGeometry;
+  private readonly tailHaloGeo: THREE.PlaneGeometry;
+  private readonly beamGeo: THREE.PlaneGeometry;
+
+  private readonly bodyMat: THREE.MeshLambertMaterial;
+  private readonly headCoronaTex: THREE.CanvasTexture | null;
+  private readonly tailHaloTex: THREE.CanvasTexture | null;
+  private readonly beamTex: THREE.CanvasTexture | null;
+  private readonly headCoronaMat: THREE.MeshBasicMaterial;
+  private readonly tailHaloMat: THREE.MeshBasicMaterial;
+  private readonly beamMat: THREE.MeshBasicMaterial;
+
+  private readonly templates: LoadedTrafficTemplate[] = [];
+  private envTexture: THREE.Texture | null = null;
+  private loadStarted = false;
+  private disposed = false;
+
+  private readonly active: Array<{
+    state: TrafficVehicleState;
+    mesh: THREE.Group;
+    ticksAlive: number;
+    prevVel: Vec3 | null;
+  }> = [];
+  private readonly frameCache = new Map<number, RoadFrame[]>();
+  private nextId = 1;
+  private nextSpawnAheadS = 260;
+
+  constructor(
+    spline: RoadSpline,
+    rebaser: OriginRebaser,
+    worldSeed: number = DEFAULT_WORLD_SEED,
+  ) {
+    this.spline = spline;
+    this.rebaser = rebaser;
+    this.rand = createSeededRandom(worldSeed ^ 0x2c1b3c6d);
+
+    this.bodyGeo = new THREE.BoxGeometry(1.76, 0.56, 4.15);
+    this.cabinGeo = new THREE.BoxGeometry(1.52, 0.44, 1.95);
+    this.coronaGeo = new THREE.PlaneGeometry(0.95, 0.95);
+    this.tailHaloGeo = new THREE.PlaneGeometry(0.86, 0.36);
+    this.beamGeo = new THREE.PlaneGeometry(7.2, 24);
+    this.beamGeo.rotateX(-Math.PI / 2);
+
+    this.bodyMat = new THREE.MeshLambertMaterial({ color: '#263245' });
+
+    const hasDom = typeof document !== 'undefined';
+    this.headCoronaTex = hasDom ? createHeadlightCoronaTexture() : null;
+    this.tailHaloTex = hasDom ? createTaillightHaloTexture() : null;
+    this.beamTex = hasDom ? createHeadlightGlowTexture() : null;
+
+    this.headCoronaMat = new THREE.MeshBasicMaterial({
+      map: this.headCoronaTex,
+      color: '#f2f7ff',
+      transparent: true,
+      opacity: 0.95,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.tailHaloMat = new THREE.MeshBasicMaterial({
+      map: this.tailHaloTex,
+      transparent: true,
+      opacity: 0.88,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.beamMat = new THREE.MeshBasicMaterial({
+      map: this.beamTex,
+      color: '#dceaff',
+      transparent: true,
+      opacity: 0.28,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+  }
+
+  get count(): number {
+    return this.active.length;
+  }
+
+  setEnvMap(envMap: THREE.Texture | null): void {
+    this.envTexture = envMap;
+    for (const tpl of this.templates) {
+      for (const m of tpl.envMaterials) {
+        m.envMap = envMap;
+        m.envMapIntensity = envMap ? 0.72 : 0;
+        m.needsUpdate = true;
+      }
+    }
+  }
+
+  async preloadModels(): Promise<void> {
+    if (this.loadStarted || this.disposed || typeof fetch === 'undefined') return;
+    this.loadStarted = true;
+    const loader = new GLTFLoader();
+
+    for (const spec of TRAFFIC_MODEL_SPECS) {
+      try {
+        const probe = await fetch(spec.url, { method: 'HEAD' });
+        if (!probe.ok) continue;
+        const ct = (probe.headers.get('content-type') ?? '').toLowerCase();
+        if (ct.includes('text/html')) continue;
+
+        const gltf = await loader.loadAsync(spec.url);
+        if (this.disposed) return;
+
+        const model = gltf.scene;
+        const wrapper = new THREE.Group();
+        const geometries: THREE.BufferGeometry[] = [];
+        const materials: THREE.Material[] = [];
+        const envMaterials: THREE.MeshStandardMaterial[] = [];
+
+        model.traverse((obj) => {
+          if (!(obj instanceof THREE.Mesh)) return;
+          geometries.push(obj.geometry);
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (const m of mats) {
+            if (materials.includes(m)) continue;
+            materials.push(m);
+            if (m instanceof THREE.MeshStandardMaterial) {
+              const nm = m.name.toLowerCase();
+              // Disable expensive KHR_materials_transmission full-scene render passes!
+              if (m instanceof THREE.MeshPhysicalMaterial && m.transmission > 0) {
+                m.transmission = 0;
+                m.transparent = true;
+                m.opacity = 0.28;
+                m.depthWrite = false;
+              } else if (nm.includes('glass') || nm.includes('window')) {
+                m.transparent = true;
+                m.opacity = 0.36;
+                m.depthWrite = false;
+              } else if (nm.includes('carpaint')) {
+                m.roughness = Math.max(0.26, m.roughness);
+                m.envMap = this.envTexture;
+                m.envMapIntensity = this.envTexture ? 0.72 : 0;
+                envMaterials.push(m);
+              } else if (nm.includes('light')) {
+                m.emissiveIntensity = Math.max(0.9, m.emissiveIntensity);
+              }
+            }
+          }
+        });
+
+        model.rotation.y = spec.rotY;
+        model.updateMatrixWorld(true);
+
+        const box = new THREE.Box3().setFromObject(model);
+        const size = new THREE.Vector3();
+        box.getSize(size);
+        const domLen = Math.max(size.z, size.x, 0.001);
+        const scale = spec.targetLengthM / domLen;
+        model.scale.setScalar(scale);
+        model.updateMatrixWorld(true);
+
+        const sBox = new THREE.Box3().setFromObject(model);
+        const sCenter = new THREE.Vector3();
+        sBox.getCenter(sCenter);
+        // Ground tire bottom cleanly relative to traffic mesh origin (y = roadY + 0.34).
+        model.position.set(-sCenter.x, -sBox.min.y - 0.34, -sCenter.z);
+
+        wrapper.add(model);
+        this.templates.push({ spec, scene: wrapper, geometries, materials, envMaterials });
+        this.upgradeFallbackMeshes();
+      } catch {
+        // Keep graceful low-poly fallback if any traffic GLB fails to load.
+      }
+    }
+  }
+
+  getActiveStates(): TrafficVehicleState[] {
+    return this.active.map((a) => ({ ...a.state }));
+  }
+
+  getColliderTargets(): TrafficColliderTargetInput[] {
+    return this.active.map((a) => {
+      const f = this.sampleFrameAtS(a.state.arcLengthS);
+      const local = this.rebaser.toLocal({
+        x: f.position.x + f.right.x * a.state.laneOffset,
+        y: f.position.y + TRAFFIC_BODY_CENTER_OFFSET_Y,
+        z: f.position.z + f.right.z * a.state.laneOffset,
+      });
+      const yaw = a.state.direction === 1 ? f.yaw : f.yaw + Math.PI;
+      const vx = f.tangent.x * a.state.direction * a.state.speedMs;
+      const vz = f.tangent.z * a.state.direction * a.state.speedMs;
+      const spawnVel = { x: vx, y: 0, z: vz };
+
+      return {
+        id: a.state.id,
+        spawnPos: local,
+        spawnYaw: yaw,
+        spawnVel,
+        targetPos: local,
+        targetYaw: yaw,
+        targetVel: spawnVel,
+        driveEnabled: a.state.impactedTimer <= 0,
+      };
+    });
+  }
+
+  applyPhysicsStates(states: TrafficBodyStateInput[], dt: number): boolean {
+    const byId = new Map<number, TrafficBodyStateInput>();
+    for (const s of states) {
+      byId.set(s.id, s);
+    }
+
+    let anyNewImpact = false;
+    for (const entry of this.active) {
+      const phys = byId.get(entry.state.id);
+      if (!phys) continue;
+
+      const wasImpacted = entry.state.impactedTimer > 0;
+      if (wasImpacted) {
+        entry.state.impactedTimer = Math.max(0, entry.state.impactedTimer - dt);
+      }
+
+      const f = this.sampleFrameAtS(entry.state.arcLengthS);
+      const targetLocal = this.rebaser.toLocal({
+        x: f.position.x + f.right.x * entry.state.laneOffset,
+        y: f.position.y + TRAFFIC_BODY_CENTER_OFFSET_Y,
+        z: f.position.z + f.right.z * entry.state.laneOffset,
+      });
+      const targetYaw = entry.state.direction === 1 ? f.yaw : f.yaw + Math.PI;
+
+      const distErr = Math.hypot(phys.position.x - targetLocal.x, phys.position.z - targetLocal.z);
+      const yawErr = Math.abs(wrapAngleRad(phys.yaw - targetYaw));
+      const deltaV = entry.prevVel
+        ? Math.hypot(
+            phys.linearVelocity.x - entry.prevVel.x,
+            phys.linearVelocity.z - entry.prevVel.z,
+          )
+        : 0;
+
+      // Only trigger impact release when NOT already impacted (prevents infinite freeze-lock
+      // where stopped velocity keeps re-arming impactedTimer every tick).
+      if (!wasImpacted && (distErr > 1.2 || yawErr > 0.25 || (entry.ticksAlive > 4 && deltaV > 2.4))) {
+        entry.state.impactedTimer = 4.5;
+        anyNewImpact = true;
+      }
+
+      entry.prevVel = {
+        x: phys.linearVelocity.x,
+        y: phys.linearVelocity.y,
+        z: phys.linearVelocity.z,
+      };
+      entry.ticksAlive += 1;
+
+      entry.mesh.position.set(
+        phys.position.x,
+        phys.position.y - (TRAFFIC_BODY_CENTER_OFFSET_Y - 0.34),
+        phys.position.z,
+      );
+      entry.mesh.rotation.y = phys.yaw;
+    }
+
+    return anyNewImpact;
+  }
+
+  update(dt: number, playerSegmentIndex: number, playerLocalPos: Vec3): void {
+    const playerApproxS = playerSegmentIndex * SEGMENT_LENGTH_M + 80;
+
+    for (let i = this.active.length - 1; i >= 0; i -= 1) {
+      const entry = this.active[i]!;
+      if (entry.state.impactedTimer <= 0) {
+        entry.state.arcLengthS += entry.state.direction * entry.state.speedMs * dt;
+      }
+
+      const deltaS = entry.state.arcLengthS - playerApproxS;
+      if (deltaS < -DESPAWN_BEHIND_M || deltaS > DESPAWN_AHEAD_M || entry.state.arcLengthS < -180) {
+        this.group.remove(entry.mesh);
+        this.active.splice(i, 1);
+        continue;
+      }
+
+      if (entry.state.impactedTimer <= 0) {
+        this.placeMeshAtArcLength(entry.mesh, entry.state);
+      }
+    }
+
+    if (this.active.length < MAX_TRAFFIC_VEHICLES && playerApproxS + 260 >= this.nextSpawnAheadS) {
+      const direction: 1 | -1 = this.rand() < 0.62 ? -1 : 1;
+      const laneOffset = direction === -1 ? -LANE_WIDTH_M * 0.5 : LANE_WIDTH_M * 0.5;
+      const speedMs =
+        direction === -1
+          ? 20 + this.rand() * 8
+          : 21 + this.rand() * 5;
+      const spawnS = Math.max(playerApproxS + 220, this.nextSpawnAheadS);
+
+      const state: TrafficVehicleState = {
+        id: this.nextId++,
+        arcLengthS: spawnS,
+        direction,
+        laneOffset,
+        speedMs,
+        impactedTimer: 0,
+      };
+      const mesh = this.createVehicleMesh(direction);
+      this.placeMeshAtArcLength(mesh, state);
+      this.group.add(mesh);
+      this.active.push({ state, mesh, ticksAlive: 0, prevVel: null });
+
+      this.nextSpawnAheadS = spawnS + MIN_SPAWN_GAP_S + this.rand() * (MAX_SPAWN_GAP_S - MIN_SPAWN_GAP_S);
+    }
+
+    void playerLocalPos;
+  }
+
+  applyRebaseShift(delta: Vec3): void {
+    for (const entry of this.active) {
+      entry.mesh.position.x += delta.x;
+      entry.mesh.position.y += delta.y;
+      entry.mesh.position.z += delta.z;
+    }
+  }
+
+  handleContextRestored(): void {
+    if (this.headCoronaTex) this.headCoronaTex.needsUpdate = true;
+    if (this.tailHaloTex) this.tailHaloTex.needsUpdate = true;
+    if (this.beamTex) this.beamTex.needsUpdate = true;
+    this.headCoronaMat.needsUpdate = true;
+    this.tailHaloMat.needsUpdate = true;
+    this.beamMat.needsUpdate = true;
+    for (const tpl of this.templates) {
+      for (const m of tpl.materials) m.needsUpdate = true;
+    }
+  }
+
+  reset(): void {
+    for (const entry of this.active) {
+      this.group.remove(entry.mesh);
+    }
+    this.active.length = 0;
+    this.frameCache.clear();
+    this.nextSpawnAheadS = 260;
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.reset();
+    for (const tpl of this.templates) {
+      for (const g of tpl.geometries) g.dispose();
+      for (const m of tpl.materials) m.dispose();
+      tpl.scene.clear();
+    }
+    this.templates.length = 0;
+    this.bodyGeo.dispose();
+    this.cabinGeo.dispose();
+    this.coronaGeo.dispose();
+    this.tailHaloGeo.dispose();
+    this.beamGeo.dispose();
+    this.bodyMat.dispose();
+    this.headCoronaTex?.dispose();
+    this.tailHaloTex?.dispose();
+    this.beamTex?.dispose();
+    this.headCoronaMat.dispose();
+    this.tailHaloMat.dispose();
+    this.beamMat.dispose();
+    this.group.clear();
+  }
+
+  private sampleFrameAtS(s: number): RoadFrame {
+    const segIdx = Math.floor(s / SEGMENT_LENGTH_M);
+    let frames = this.frameCache.get(segIdx);
+    if (!frames) {
+      frames = this.spline.sampleSegmentFrames(segIdx);
+      this.frameCache.set(segIdx, frames);
+      if (this.frameCache.size > 14) {
+        const oldestKey = this.frameCache.keys().next().value;
+        if (oldestKey !== undefined) {
+          this.frameCache.delete(oldestKey);
+        }
+      }
+    }
+    const localS = s - segIdx * SEGMENT_LENGTH_M;
+    const t = Math.max(0, Math.min(1, localS / SEGMENT_LENGTH_M));
+    const idxF = t * (frames.length - 1);
+    const i0 = Math.floor(idxF);
+    const i1 = Math.min(frames.length - 1, i0 + 1);
+    const frac = idxF - i0;
+    const a = frames[i0]!;
+    const b = frames[i1]!;
+
+    return {
+      s,
+      position: {
+        x: a.position.x + (b.position.x - a.position.x) * frac,
+        y: a.position.y + (b.position.y - a.position.y) * frac,
+        z: a.position.z + (b.position.z - a.position.z) * frac,
+      },
+      tangent: a.tangent,
+      right: a.right,
+      up: a.up,
+      yaw: a.yaw + (b.yaw - a.yaw) * frac,
+      curvature: a.curvature,
+      grade: a.grade,
+    };
+  }
+
+  private placeMeshAtArcLength(mesh: THREE.Group, state: TrafficVehicleState): void {
+    const f = this.sampleFrameAtS(state.arcLengthS);
+    const local = this.rebaser.toLocal({
+      x: f.position.x + f.right.x * state.laneOffset,
+      y: f.position.y + 0.34,
+      z: f.position.z + f.right.z * state.laneOffset,
+    });
+    mesh.position.set(local.x, local.y, local.z);
+    mesh.rotation.y = state.direction === 1 ? f.yaw : f.yaw + Math.PI;
+  }
+
+  private upgradeFallbackMeshes(): void {
+    if (this.templates.length === 0) return;
+    for (const entry of this.active) {
+      if (entry.mesh.userData.usesGlb) continue;
+      const oldPos = entry.mesh.position.clone();
+      const oldRotY = entry.mesh.rotation.y;
+      const upgraded = this.createVehicleMesh(entry.state.direction);
+      upgraded.position.copy(oldPos);
+      upgraded.rotation.y = oldRotY;
+      this.group.remove(entry.mesh);
+      this.group.add(upgraded);
+      entry.mesh = upgraded;
+    }
+  }
+
+  private createVehicleMesh(direction: 1 | -1): THREE.Group {
+    const g = new THREE.Group();
+
+    let frontZ = -2.10;
+    let rearZ = 2.10;
+    let lightY = 0.34;
+    let lightHalfX = 0.62;
+    let rearLightY = 0.40;
+    let rearLightHalfX = 0.62;
+
+    if (this.templates.length > 0) {
+      const tpl = this.templates[Math.floor(this.rand() * this.templates.length)]!;
+      const clone = tpl.scene.clone(true);
+      g.add(clone);
+      g.userData.usesGlb = true;
+      frontZ = tpl.spec.frontZ;
+      rearZ = tpl.spec.rearZ;
+      lightY = tpl.spec.lightY;
+      lightHalfX = tpl.spec.lightHalfX;
+      rearLightY = tpl.spec.rearLightY;
+      rearLightHalfX = tpl.spec.rearLightHalfX;
+    } else {
+      g.userData.usesGlb = false;
+      const body = new THREE.Mesh(this.bodyGeo, this.bodyMat);
+      body.position.y = 0.28;
+      const cabin = new THREE.Mesh(this.cabinGeo, this.bodyMat);
+      cabin.position.set(0, 0.72, 0.15);
+      g.add(body, cabin);
+    }
+
+    // Soft feathered headlight coronas (-Z) & red taillight halos (+Z) — zero boxy bricks!
+    for (const side of [-1, 1] as const) {
+      const hl = new THREE.Mesh(this.coronaGeo, this.headCoronaMat);
+      hl.position.set(side * lightHalfX, lightY, frontZ - 0.04);
+      const tl = new THREE.Mesh(this.tailHaloGeo, this.tailHaloMat);
+      tl.position.set(side * rearLightHalfX, rearLightY, rearZ + 0.04);
+      g.add(hl, tl);
+    }
+
+    // Soft feathered additive road beam glow for oncoming vehicles (zero rectangular edges!).
+    if (direction === -1) {
+      const beam = new THREE.Mesh(this.beamGeo, this.beamMat);
+      beam.position.set(0, -0.28, frontZ - 11.5);
+      g.add(beam);
+    }
+
+    return g;
+  }
+}

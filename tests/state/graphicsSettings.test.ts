@@ -1,0 +1,51 @@
+import { describe, expect, it } from 'vitest';
+import {
+  GRAPHICS_PRESETS,
+  SETTINGS_STORAGE_KEY,
+  getNextGraphicsPreset,
+  loadUserSettings,
+  saveUserSettings,
+  type StorageLike,
+} from '../../src/state/graphicsSettings.ts';
+
+function createMemoryStorage(): StorageLike {
+  const map = new Map<string, string>();
+  return {
+    getItem: (k) => map.get(k) ?? null,
+    setItem: (k, v) => {
+      map.set(k, v);
+    },
+  };
+}
+
+describe('graphicsSettings presets & persistence', () => {
+  it('cycles presets deterministically high -> balanced -> low -> high', () => {
+    expect(getNextGraphicsPreset('high')).toBe('balanced');
+    expect(getNextGraphicsPreset('balanced')).toBe('low');
+    expect(getNextGraphicsPreset('low')).toBe('high');
+  });
+
+  it('orders shadow/mirror/rain budgets monotonically downward', () => {
+    expect(GRAPHICS_PRESETS.high.maxPixelRatio).toBeGreaterThan(GRAPHICS_PRESETS.balanced.maxPixelRatio);
+    expect(GRAPHICS_PRESETS.balanced.maxPixelRatio).toBeGreaterThan(GRAPHICS_PRESETS.low.maxPixelRatio);
+    expect(GRAPHICS_PRESETS.high.shadowsEnabled).toBe(true);
+    expect(GRAPHICS_PRESETS.low.shadowsEnabled).toBe(false);
+    expect(GRAPHICS_PRESETS.low.mirrorsEnabled).toBe(false);
+    expect(GRAPHICS_PRESETS.high.rainScale).toBeGreaterThan(GRAPHICS_PRESETS.low.rainScale);
+  });
+
+  it('saves, reloads, and sanitizes corrupt settings', () => {
+    const store = createMemoryStorage();
+    saveUserSettings({ graphicsPreset: 'low', tiltSteeringEnabled: true }, store);
+    expect(loadUserSettings(store)).toEqual({
+      graphicsPreset: 'low',
+      tiltSteeringEnabled: true,
+    });
+
+    store.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ graphicsPreset: 'ultra' }));
+    expect(['high', 'balanced', 'low']).toContain(loadUserSettings(store).graphicsPreset);
+
+    store.setItem(SETTINGS_STORAGE_KEY, '{broken');
+    expect(['high', 'balanced', 'low']).toContain(loadUserSettings(store).graphicsPreset);
+  });
+});

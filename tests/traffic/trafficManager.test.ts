@@ -1,0 +1,146 @@
+import { describe, expect, it } from 'vitest';
+import { TrafficManager } from '../../src/traffic/TrafficManager.ts';
+import { OriginRebaser } from '../../src/world/OriginRebaser.ts';
+import { RoadSpline } from '../../src/world/RoadSpline.ts';
+
+describe('TrafficManager (rare spline-following ambient traffic)', () => {
+  it('spawns rare traffic bounded strictly between 0 and 3 vehicles', () => {
+    const spline = new RoadSpline(20261225);
+    const rebaser = new OriginRebaser();
+    const tm = new TrafficManager(spline, rebaser, 20261225);
+
+    for (let seg = 0; seg < 12; seg += 1) {
+      for (let t = 0; t < 20; t += 1) {
+        tm.update(0.1, seg, { x: 0, y: 0, z: 0 });
+        expect(tm.count).toBeGreaterThanOrEqual(0);
+        expect(tm.count).toBeLessThanOrEqual(3);
+      }
+    }
+
+    const states = tm.getActiveStates();
+    for (const s of states) {
+      expect(s.speedMs).toBeGreaterThan(15);
+      // Strictly separated into left (-1.8 m oncoming) or right (+1.8 m same-direction) lane.
+      expect(Math.abs(s.laneOffset)).toBeCloseTo(1.8, 3);
+      expect(Math.sign(s.laneOffset)).toBe(s.direction);
+    }
+
+    tm.dispose();
+  });
+
+  it('keeps traffic aligned after origin rebase shift and resets cleanly', () => {
+    const spline = new RoadSpline(12345);
+    const rebaser = new OriginRebaser();
+    const tm = new TrafficManager(spline, rebaser, 12345);
+
+    tm.update(0.1, 1, { x: 0, y: 0, z: 0 });
+    expect(tm.count).toBeGreaterThanOrEqual(1);
+
+    const before = tm.group.children[0]!.position.clone();
+    const shift = { x: 10, y: -2, z: 850 };
+    tm.applyRebaseShift(shift);
+    const after = tm.group.children[0]!.position;
+    expect(after.x).toBeCloseTo(before.x + shift.x, 5);
+    expect(after.y).toBeCloseTo(before.y + shift.y, 5);
+    expect(after.z).toBeCloseTo(before.z + shift.z, 5);
+
+    tm.reset();
+    expect(tm.count).toBe(0);
+    tm.dispose();
+  });
+
+  it('releases lane-keeping drive when a traffic car is knocked off-lane by a collision', () => {
+    const spline = new RoadSpline(20261225);
+    const rebaser = new OriginRebaser();
+    const tm = new TrafficManager(spline, rebaser, 20261225);
+
+    tm.update(0.1, 1, { x: 0, y: 0, z: 0 });
+    expect(tm.count).toBeGreaterThanOrEqual(1);
+
+    const target = tm.getColliderTargets()[0]!;
+    expect(target.driveEnabled).toBe(true);
+
+    // Simulate a collision knocking the traffic car 1.4 m sideways and twisting its heading.
+    const impacted = tm.applyPhysicsStates(
+      [
+        {
+          id: target.id,
+          position: { x: target.targetPos.x + 1.4, y: target.targetPos.y, z: target.targetPos.z },
+          yaw: target.targetYaw + 0.45,
+          linearVelocity: { x: 4.5, y: 0, z: target.targetVel.z * 0.4 },
+        },
+      ],
+      1 / 60,
+    );
+    expect(impacted).toBe(true);
+
+    const after = tm.getColliderTargets()[0]!;
+    expect(after.driveEnabled).toBe(false);
+    expect(tm.group.children[0]!.rotation.y).toBeCloseTo(target.targetYaw + 0.45, 5);
+
+    tm.dispose();
+  });
+
+  it('keeps normal cruising traffic moving smoothly without infinite impact freeze-lock', () => {
+    const spline = new RoadSpline(20261225);
+    const rebaser = new OriginRebaser();
+    const tm = new TrafficManager(spline, rebaser, 20261225);
+
+    tm.update(1 / 60, 1, { x: 0, y: 0, z: 0 });
+    const startState = tm.getActiveStates()[0]!;
+    const startS = startState.arcLengthS;
+
+    // Step 120 frames (2 s) simulating slight damping lag (0.35 m behind target).
+    for (let i = 0; i < 120; i += 1) {
+      tm.update(1 / 60, 1, { x: 0, y: 0, z: 0 });
+      const t = tm.getColliderTargets()[0]!;
+      expect(t.driveEnabled).toBe(true);
+      const impacted = tm.applyPhysicsStates(
+        [
+          {
+            id: t.id,
+            position: { x: t.targetPos.x + 0.35, y: t.targetPos.y, z: t.targetPos.z },
+            yaw: t.targetYaw + 0.03,
+            linearVelocity: { x: t.targetVel.x * 0.96, y: 0, z: t.targetVel.z * 0.96 },
+          },
+        ],
+        1 / 60,
+      );
+      expect(impacted).toBe(false);
+    }
+
+    const endState = tm.getActiveStates()[0]!;
+    expect(Math.abs(endState.arcLengthS - startS)).toBeGreaterThan(35);
+    expect(endState.impactedTimer).toBe(0);
+
+    // Even if an impact occurs, impactedTimer counts down instead of infinite-refreshing while stopped.
+    const hitTarget = tm.getColliderTargets()[0]!;
+    const hit = tm.applyPhysicsStates(
+      [
+        {
+          id: hitTarget.id,
+          position: { x: hitTarget.targetPos.x + 1.5, y: hitTarget.targetPos.y, z: hitTarget.targetPos.z },
+          yaw: hitTarget.targetYaw + 0.4,
+          linearVelocity: { x: 0, y: 0, z: 0 },
+        },
+      ],
+      1 / 60,
+    );
+    expect(hit).toBe(true);
+    const afterHit = tm.getActiveStates()[0]!.impactedTimer;
+    tm.applyPhysicsStates(
+      [
+        {
+          id: hitTarget.id,
+          position: { x: hitTarget.targetPos.x + 1.5, y: hitTarget.targetPos.y, z: hitTarget.targetPos.z },
+          yaw: hitTarget.targetYaw + 0.4,
+          linearVelocity: { x: 0, y: 0, z: 0 },
+        },
+      ],
+      1 / 60,
+    );
+    expect(tm.getActiveStates()[0]!.impactedTimer).toBeLessThan(afterHit);
+
+    tm.dispose();
+  });
+});

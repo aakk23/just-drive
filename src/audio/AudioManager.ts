@@ -1,0 +1,384 @@
+import { EngineAudio } from './EngineAudio.ts';
+import { createLoopingNoiseBuffer } from './noise.ts';
+import {
+  clampVolume,
+  DEFAULT_AUDIO_VOLUMES,
+  type AudioLayer,
+  type AudioSnapshot,
+  type AudioStatus,
+  type AudioTelemetryInput,
+  type AudioVolumes,
+} from './types.ts';
+
+/**
+ * Pure Web Audio API SFX manager (music-free, zero external downloads):
+ * - Independent layers: Master, Engine (Porsche boxer flat-4/6 synth + intake + upshift dip/burble),
+ *   Road / Tires (brown noise + wet-asphalt hiss), Rain & Forest Ambience,
+ *   and Vehicle SFX (rubber wiper swish, brake pad whisper, collision thump/scrape, switch clicks).
+ * - Safe autoplay unlock on first user gesture; pause/resume & tab-visibility recovery.
+ */
+export class AudioManager {
+  private readonly engine = new EngineAudio();
+  private ctx: AudioContext | null = null;
+  private status: AudioStatus = 'idle';
+  private muted = false;
+  private lastError: string | null = null;
+  private volumes: AudioVolumes = { ...DEFAULT_AUDIO_VOLUMES };
+
+  private masterGain: GainNode | null = null;
+  private engineBus: GainNode | null = null;
+  private roadGain: GainNode | null = null;
+  private ambienceGain: GainNode | null = null;
+  private sfxGain: GainNode | null = null;
+
+  private pinkBuffer: AudioBuffer | null = null;
+  private brownBuffer: AudioBuffer | null = null;
+
+  private roadSource: AudioBufferSourceNode | null = null;
+  private roadFilter: BiquadFilterNode | null = null;
+  private brakeSource: AudioBufferSourceNode | null = null;
+  private brakeFilter: BiquadFilterNode | null = null;
+  private brakeGain: GainNode | null = null;
+  private rainSource: AudioBufferSourceNode | null = null;
+  private rainFilter: BiquadFilterNode | null = null;
+  private rainGain: GainNode | null = null;
+  private windSource: AudioBufferSourceNode | null = null;
+  private windFilter: BiquadFilterNode | null = null;
+  private windGain: GainNode | null = null;
+
+  private lastWiperCycle = -1;
+  private lastImpactMs = 0;
+  private suspendedBySystem = false;
+  private disposed = false;
+
+  getSnapshot(): AudioSnapshot {
+    return {
+      status: this.status,
+      muted: this.muted,
+      volumes: { ...this.volumes },
+      lastError: this.lastError,
+    };
+  }
+
+  unlock(): void {
+    if (this.disposed) return;
+    if (!this.ctx) {
+      this.initContext();
+    }
+    if (!this.ctx) return;
+
+    if (this.ctx.state === 'suspended' && !this.suspendedBySystem) {
+      void this.ctx.resume().then(
+        () => {
+          if (!this.disposed && this.ctx) {
+            this.status = this.ctx.state === 'running' ? 'running' : 'suspended';
+          }
+        },
+        (err: unknown) => {
+          this.lastError = err instanceof Error ? err.message : String(err);
+          this.status = 'suspended';
+        },
+      );
+    }
+  }
+
+  setVolume(layer: AudioLayer, value: number): void {
+    this.volumes[layer] = clampVolume(value);
+    this.applyVolumes();
+  }
+
+  setMuted(muted: boolean): void {
+    this.muted = muted;
+    this.applyVolumes();
+  }
+
+  toggleMute(): boolean {
+    this.muted = !this.muted;
+    this.applyVolumes();
+    return this.muted;
+  }
+
+  suspendForPause(): void {
+    this.suspendedBySystem = true;
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    void this.ctx.suspend().then(() => {
+      if (!this.disposed) this.status = 'suspended';
+    });
+  }
+
+  resumeFromPause(): void {
+    this.suspendedBySystem = false;
+    if (!this.ctx) return;
+    void this.ctx.resume().then(() => {
+      if (!this.disposed && this.ctx) {
+        this.status = this.ctx.state === 'running' ? 'running' : 'suspended';
+      }
+    });
+  }
+
+  /** Layered low thump + brief metallic guardrail scrape on collision (cooldown-gated). */
+  playImpact(strength = 0.6): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running' || !this.sfxGain) return;
+    const nowMs = performance.now();
+    if (nowMs - this.lastImpactMs < 240) return;
+    this.lastImpactMs = nowMs;
+
+    const now = ctx.currentTime;
+    const amp = Math.min(1, Math.max(0.15, strength));
+
+    // Body thump
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(105, now);
+    osc.frequency.exponentialRampToValueAtTime(34, now + 0.18);
+    const thumpGain = ctx.createGain();
+    thumpGain.gain.setValueAtTime(amp * 0.42, now);
+    thumpGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.21);
+    osc.connect(thumpGain);
+    thumpGain.connect(this.sfxGain);
+    osc.start(now);
+    osc.stop(now + 0.22);
+
+    // Metallic rail crunch/scrape burst
+    if (this.pinkBuffer) {
+      const n = ctx.createBufferSource();
+      n.buffer = this.pinkBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1100, now);
+      bp.Q.value = 1.6;
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(amp * 0.22, now);
+      ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
+      n.connect(bp);
+      bp.connect(ng);
+      ng.connect(this.sfxGain);
+      n.start(now, Math.random() * 1.5, 0.26);
+    }
+  }
+
+  /** Crisp mechanical switch click for headlights, camera, and weather toggles. */
+  playUiClick(): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running' || !this.sfxGain) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(820, now);
+    osc.frequency.exponentialRampToValueAtTime(240, now + 0.025);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 1400;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.08, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.03);
+    osc.connect(lp);
+    lp.connect(g);
+    g.connect(this.sfxGain);
+    osc.start(now);
+    osc.stop(now + 0.035);
+  }
+
+  update(input: AudioTelemetryInput): void {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    const speedNorm = Math.min(1, Math.max(0, input.speedKmh / 125));
+
+    // 1. Upgraded boxer engine synth
+    this.engine.update(input, this.volumes.engine);
+
+    // 2. Road / wet-tire hum
+    if (this.roadFilter && this.roadGain) {
+      const roadHz = 175 + speedNorm * 440 + input.wetness * 680;
+      this.roadFilter.frequency.setTargetAtTime(roadHz, now, 0.12);
+      const roadVol = Math.pow(speedNorm, 0.82) * (0.28 + input.wetness * 0.28);
+      this.roadGain.gain.setTargetAtTime(roadVol * this.volumes.road, now, 0.1);
+    }
+
+    // 3. Subtle brake-pad whisper while decelerating firmly from speed
+    if (this.brakeGain && this.brakeFilter) {
+      const brakingHard = input.brake > 0.15 && input.speedKmh > 6 ? input.brake * speedNorm : 0;
+      this.brakeFilter.frequency.setTargetAtTime(920 + speedNorm * 650, now, 0.08);
+      this.brakeGain.gain.setTargetAtTime(brakingHard * 0.16, now, 0.08);
+    }
+
+    // 4. Rain patter & night forest breeze
+    if (this.rainFilter && this.rainGain) {
+      this.rainFilter.frequency.setTargetAtTime(
+        input.isCockpit ? 760 + input.rainfall * 520 : 1950 + input.rainfall * 920,
+        now,
+        0.2,
+      );
+      this.rainGain.gain.setTargetAtTime(input.rainfall * (input.isCockpit ? 0.36 : 0.50), now, 0.25);
+    }
+    if (this.windFilter && this.windGain) {
+      this.windFilter.frequency.setTargetAtTime(220 + speedNorm * 420, now, 0.25);
+      this.windGain.gain.setTargetAtTime(0.09 + speedNorm * 0.20, now, 0.25);
+    }
+
+    // 5. Realistic filtered-noise rubber wiper swish synced to visual sweep
+    if (input.isCockpit && input.wiperActive && input.rainfall > 0.06) {
+      const cycle = Math.floor(input.wiperPhaseRad / Math.PI);
+      if (cycle !== this.lastWiperCycle) {
+        this.lastWiperCycle = cycle;
+        this.playWiperSwish();
+      }
+    }
+  }
+
+  private playWiperSwish(): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.sfxGain || !this.pinkBuffer || ctx.state !== 'running') return;
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.pinkBuffer;
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(640, now);
+    bp.frequency.exponentialRampToValueAtTime(360, now + 0.26);
+    bp.Q.value = 1.9;
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.085, now + 0.065);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
+
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(this.sfxGain);
+    src.start(now, Math.random() * 1.4, 0.3);
+  }
+
+  private initContext(): void {
+    try {
+      const AudioCtx =
+        window.AudioContext ??
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) {
+        this.status = 'unavailable';
+        this.lastError = 'Web Audio API unavailable in this browser.';
+        return;
+      }
+
+      const ctx = new AudioCtx();
+      this.ctx = ctx;
+
+      this.masterGain = ctx.createGain();
+      this.masterGain.connect(ctx.destination);
+
+      this.engineBus = ctx.createGain();
+      this.engineBus.connect(this.masterGain);
+
+      this.roadGain = ctx.createGain();
+      this.roadGain.gain.value = 0;
+      this.roadGain.connect(this.masterGain);
+
+      this.ambienceGain = ctx.createGain();
+      this.ambienceGain.connect(this.masterGain);
+
+      this.sfxGain = ctx.createGain();
+      this.sfxGain.connect(this.masterGain);
+
+      this.brownBuffer = createLoopingNoiseBuffer(ctx, 'brown', 3.0);
+      this.pinkBuffer = createLoopingNoiseBuffer(ctx, 'pink', 3.0);
+
+      // Attach upgraded Porsche flat-4/6 boxer engine synth
+      this.engine.attach(ctx, this.engineBus, this.pinkBuffer);
+
+      // Road noise loop
+      this.roadSource = ctx.createBufferSource();
+      this.roadSource.buffer = this.brownBuffer;
+      this.roadSource.loop = true;
+      this.roadFilter = ctx.createBiquadFilter();
+      this.roadFilter.type = 'bandpass';
+      this.roadFilter.Q.value = 0.72;
+      this.roadFilter.frequency.value = 220;
+      this.roadSource.connect(this.roadFilter);
+      this.roadFilter.connect(this.roadGain);
+      this.roadSource.start();
+
+      // Brake pad hiss/whisper loop
+      this.brakeSource = ctx.createBufferSource();
+      this.brakeSource.buffer = this.pinkBuffer;
+      this.brakeSource.loop = true;
+      this.brakeFilter = ctx.createBiquadFilter();
+      this.brakeFilter.type = 'bandpass';
+      this.brakeFilter.Q.value = 2.4;
+      this.brakeFilter.frequency.value = 1100;
+      this.brakeGain = ctx.createGain();
+      this.brakeGain.gain.value = 0;
+      this.brakeSource.connect(this.brakeFilter);
+      this.brakeFilter.connect(this.brakeGain);
+      this.brakeGain.connect(this.sfxGain);
+      this.brakeSource.start();
+
+      // Rain & night wind ambience
+      this.rainSource = ctx.createBufferSource();
+      this.rainSource.buffer = this.pinkBuffer;
+      this.rainSource.loop = true;
+      this.rainFilter = ctx.createBiquadFilter();
+      this.rainFilter.type = 'lowpass';
+      this.rainFilter.frequency.value = 880;
+      this.rainGain = ctx.createGain();
+      this.rainGain.gain.value = 0;
+      this.rainSource.connect(this.rainFilter);
+      this.rainFilter.connect(this.rainGain);
+      this.rainGain.connect(this.ambienceGain);
+      this.rainSource.start();
+
+      this.windSource = ctx.createBufferSource();
+      this.windSource.buffer = this.brownBuffer;
+      this.windSource.loop = true;
+      this.windFilter = ctx.createBiquadFilter();
+      this.windFilter.type = 'bandpass';
+      this.windFilter.frequency.value = 260;
+      this.windFilter.Q.value = 0.9;
+      this.windGain = ctx.createGain();
+      this.windGain.gain.value = 0.09;
+      this.windSource.connect(this.windFilter);
+      this.windFilter.connect(this.windGain);
+      this.windGain.connect(this.ambienceGain);
+      this.windSource.start();
+
+      this.applyVolumes();
+      this.status = ctx.state === 'running' ? 'running' : 'suspended';
+    } catch (err) {
+      this.status = 'error';
+      this.lastError = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  private applyVolumes(): void {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    this.masterGain?.gain.setTargetAtTime(this.muted ? 0 : this.volumes.master, now, 0.05);
+    this.ambienceGain?.gain.setTargetAtTime(this.volumes.ambience, now, 0.08);
+    this.sfxGain?.gain.setTargetAtTime(this.volumes.sfx, now, 0.06);
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.engine.dispose();
+    const stopSafe = (node: AudioBufferSourceNode | null) => {
+      try {
+        node?.stop();
+      } catch {
+        // Already stopped
+      }
+      node?.disconnect();
+    };
+    stopSafe(this.roadSource);
+    stopSafe(this.brakeSource);
+    stopSafe(this.rainSource);
+    stopSafe(this.windSource);
+    this.masterGain?.disconnect();
+    if (this.ctx) {
+      void this.ctx.close();
+      this.ctx = null;
+    }
+    this.status = 'idle';
+  }
+}

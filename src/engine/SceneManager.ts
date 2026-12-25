@@ -1,0 +1,609 @@
+import * as THREE from 'three';
+import { MOON_DIR, NightSky } from '../environment/NightSky.ts';
+import {
+  createAsphaltTextures,
+  createMoonlitEnvTexture,
+  createShoulderTexture,
+  type AsphaltTextureSet,
+} from '../environment/ProceduralTextures.ts';
+import { createSharedForestAssets, type SharedForestAssets } from '../environment/TreeManager.ts';
+import { TrafficManager } from '../traffic/TrafficManager.ts';
+import type { VehicleTelemetry } from '../vehicle/VehicleDynamics.ts';
+import { VehicleVisuals } from '../vehicle/VehicleVisuals.ts';
+import { RainSystem } from '../weather/RainSystem.ts';
+import type { WeatherState } from '../weather/WeatherManager.ts';
+import { WindshieldEffects } from '../weather/WindshieldEffects.ts';
+import type { SharedRoadAssets } from '../world/RoadSegment.ts';
+import { WorldStreamer } from '../world/WorldStreamer.ts';
+import { DEFAULT_WORLD_SEED, type Vec3 } from '../world/types.ts';
+import type { GraphicsPresetConfig } from '../state/graphicsSettings.ts';
+
+/**
+ * Moonlit forest highway scene (visual enhancement pass inspired by reference image):
+ * - Gradient blue-black sky dome with wispy clouds, stars, and glowing full moon.
+ * - Procedural night PMREM environment map for metallic sedan paint & damp asphalt sheen.
+ * - Layered bluish-slate horizon mist and multi-depth dark pine ridge silhouettes.
+ * - Textured damp asphalt with tire-track specular streaks, guardrails + amber reflectors.
+ * - Tall Pacific-Northwest multi-tier evergreen forest, bushes, and mossy boulders.
+ */
+export class SceneManager {
+  readonly scene: THREE.Scene;
+  readonly worldGroup = new THREE.Group();
+  readonly worldStreamer: WorldStreamer;
+  readonly vehicleVisuals: VehicleVisuals;
+  readonly rainSystem: RainSystem;
+  readonly windshieldEffects: WindshieldEffects;
+  readonly trafficManager: TrafficManager;
+
+  private readonly roadAssets: SharedRoadAssets;
+  private readonly forestAssets: SharedForestAssets;
+  private readonly asphaltTextures: AsphaltTextureSet;
+  private readonly shoulderTexture: THREE.CanvasTexture;
+  private readonly mistTexture: THREE.CanvasTexture;
+  private envTexture: THREE.Texture | null = null;
+  private pixelRatio = 1;
+
+  private readonly nightSky: NightSky;
+  private readonly moonKey: THREE.DirectionalLight;
+  private readonly mirrorRT: THREE.WebGLRenderTarget;
+  private readonly mirrorCamera: THREE.PerspectiveCamera;
+  private readonly mirrorCamPos = new THREE.Vector3();
+  private readonly mirrorLookAt = new THREE.Vector3();
+  private mirrorsEnabled = true;
+  private readonly treelineRing: THREE.Mesh;
+  private readonly ridgeRingNear: THREE.Mesh;
+  private readonly ridgeRingFar: THREE.Mesh;
+  private readonly mistRing: THREE.Mesh;
+  private readonly localGeometries: THREE.BufferGeometry[] = [];
+  private readonly localMaterials: THREE.Material[] = [];
+
+  constructor(worldSeed: number = DEFAULT_WORLD_SEED) {
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color('#060c18');
+    // Cool bluish-slate moonlit mist matching night forest atmosphere
+    this.scene.fog = new THREE.FogExp2('#0d1729', 0.0064);
+
+    // Gentle cool sky fill inside shadowed areas + soft diffused moonlight key light casting
+    // feathery diagonal pine silhouettes across the highway asphalt.
+    const hemi = new THREE.HemisphereLight('#7a9fd4', '#0b111c', 0.96);
+    this.scene.add(hemi);
+
+    const isMobileViewport = typeof window !== 'undefined' && window.innerWidth <= 900;
+    this.moonKey = new THREE.DirectionalLight('#c8dcff', 0.62);
+    this.moonKey.castShadow = true;
+    const shadowSize = isMobileViewport ? 512 : 1024;
+    this.moonKey.shadow.mapSize.set(shadowSize, shadowSize);
+    this.moonKey.shadow.camera.near = 20;
+    this.moonKey.shadow.camera.far = 260;
+    this.moonKey.shadow.camera.left = -42;
+    this.moonKey.shadow.camera.right = 42;
+    this.moonKey.shadow.camera.top = 64;
+    this.moonKey.shadow.camera.bottom = -28;
+    this.moonKey.shadow.bias = -0.0005;
+    this.moonKey.shadow.normalBias = 0.08;
+    this.moonKey.shadow.radius = 4.5; // Silky soft diffused moonlit shadow penumbra
+    this.moonKey.position.copy(MOON_DIR).multiplyScalar(140);
+    this.moonKey.target.position.set(0, 0, -28);
+    this.scene.add(this.moonKey, this.moonKey.target);
+
+    this.scene.add(this.worldGroup);
+
+    this.asphaltTextures = createAsphaltTextures();
+    this.shoulderTexture = createShoulderTexture();
+    this.mistTexture = this.createHorizontalMistBandTexture();
+
+    this.roadAssets = this.createSharedRoadAssets();
+    this.forestAssets = createSharedForestAssets(MOON_DIR);
+
+    this.worldStreamer = new WorldStreamer(
+      this.worldGroup,
+      this.roadAssets,
+      this.forestAssets,
+      worldSeed,
+    );
+    this.worldStreamer.initInitialWindow();
+
+    // --- Procedural Night Sky Dome, Detailed Moon + Halo, and Twinkling Starfield ---
+    this.nightSky = new NightSky(isMobileViewport);
+    this.nightSky.addToScene(this.scene);
+
+    // --- 360° Dense Distant Pine Treeline + Two Layered Alpine Mountain Ranges ---
+    // Closes visible empty vertical gaps between roadside tree trunks in every direction!
+    const treelineGeo = this.createMountainRingGeometry(
+      128,
+      144,
+      16,
+      8.5,
+      1.3,
+      true,
+      '#060d16',
+      '#0c1826',
+    );
+    const treelineMat = new THREE.MeshBasicMaterial({
+      vertexColors: true,
+      side: THREE.BackSide,
+      fog: true,
+    });
+    this.treelineRing = new THREE.Mesh(treelineGeo, treelineMat);
+    this.treelineRing.frustumCulled = false;
+    this.scene.add(this.treelineRing);
+    this.localGeometries.push(treelineGeo);
+    this.localMaterials.push(treelineMat);
+
+    const ridgeNearGeo = this.createMountainRingGeometry(
+      235,
+      128,
+      34,
+      24,
+      0.5,
+      false,
+      '#091220',
+      '#13243b',
+    );
+    const ridgeNearMat = new THREE.MeshBasicMaterial({
+      vertexColors: true,
+      side: THREE.BackSide,
+      fog: true,
+    });
+    this.ridgeRingNear = new THREE.Mesh(ridgeNearGeo, ridgeNearMat);
+    this.ridgeRingNear.frustumCulled = false;
+    this.scene.add(this.ridgeRingNear);
+    this.localGeometries.push(ridgeNearGeo);
+    this.localMaterials.push(ridgeNearMat);
+
+    const ridgeFarGeo = this.createMountainRingGeometry(
+      335,
+      128,
+      58,
+      38,
+      2.4,
+      false,
+      '#0d1a2d',
+      '#1c304c',
+    );
+    const ridgeFarMat = new THREE.MeshBasicMaterial({
+      vertexColors: true,
+      side: THREE.BackSide,
+      fog: true,
+    });
+    this.ridgeRingFar = new THREE.Mesh(ridgeFarGeo, ridgeFarMat);
+    this.ridgeRingFar.frustumCulled = false;
+    this.scene.add(this.ridgeRingFar);
+    this.localGeometries.push(ridgeFarGeo);
+    this.localMaterials.push(ridgeFarMat);
+
+    // --- 360° Ground-Hugging Moonlit Forest Mist Cylinder (softens gaps behind trunks!) ---
+    const mistGeo = new THREE.CylinderGeometry(108, 108, 34, 48, 1, true);
+    const mistMat = new THREE.MeshBasicMaterial({
+      map: this.mistTexture,
+      transparent: true,
+      opacity: 0.44,
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+    });
+    this.mistRing = new THREE.Mesh(mistGeo, mistMat);
+    this.mistRing.frustumCulled = false;
+    this.scene.add(this.mistRing);
+    this.localGeometries.push(mistGeo);
+    this.localMaterials.push(mistMat);
+
+    // --- Sculpted Touring Sedan + Cockpit + Lights ---
+    this.vehicleVisuals = new VehicleVisuals();
+    this.vehicleVisuals.setCameraMode('chase');
+    this.scene.add(this.vehicleVisuals.root);
+
+    // --- Single Shared Rear-View Mirror Render Target (cockpit only; zero chase cost) ---
+    const mw = isMobileViewport ? 256 : 512;
+    const mh = isMobileViewport ? 128 : 256;
+    this.mirrorRT = new THREE.WebGLRenderTarget(mw, mh, {
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      depthBuffer: true,
+    });
+    this.mirrorCamera = new THREE.PerspectiveCamera(62, mw / mh, 0.5, 420);
+    this.vehicleVisuals.setMirrorTexture(this.mirrorRT.texture);
+
+    // --- Dynamic Weather Effects (Rain + Cockpit Wipers) ---
+    this.rainSystem = new RainSystem(isMobileViewport);
+    this.scene.add(this.rainSystem.mesh);
+
+    this.windshieldEffects = new WindshieldEffects();
+    this.vehicleVisuals.root.add(this.windshieldEffects.group);
+
+    // --- Rare Ambient Spline-Following Traffic ---
+    this.trafficManager = new TrafficManager(
+      this.worldStreamer.spline,
+      this.worldStreamer.rebaser,
+      worldSeed,
+    );
+    this.scene.add(this.trafficManager.group);
+  }
+
+  applyWeather(weather: WeatherState, dt: number, telemetry: VehicleTelemetry | null, isCockpit: boolean): void {
+    if (this.scene.fog instanceof THREE.FogExp2) {
+      this.scene.fog.density = weather.fogDensity;
+    }
+
+    // Smooth wet-road PBR reaction: darker damp albedo, glossier tire-track sheen, stronger moonlight/headlight bounce
+    // (roughness floor 0.36 avoids the earlier 0.03 mirror-blowout hotspot).
+    const asphaltMat = this.roadAssets.asphaltMat;
+    const w = weather.wetness;
+    asphaltMat.color.setRGB(
+      0.58 - w * 0.32,
+      0.64 - w * 0.33,
+      0.72 - w * 0.32,
+    );
+    asphaltMat.roughness = 0.96 - w * 0.58; // 0.96 dry matte stone -> 0.38 soaking rain
+    asphaltMat.metalness = 0.02 + w * 0.16;
+    asphaltMat.envMapIntensity = 0.07 + w * 0.48;
+    const normScale = 0.72 - w * 0.30; // tactile fine grain dry -> softer under rain water film
+    asphaltMat.normalScale.set(normScale, normScale);
+    this.vehicleVisuals.setWetness(w);
+    this.forestAssets.update(dt);
+
+    // Dim moon, halo, stars, and moonlit shadow contrast gently under overcast storm clouds.
+    const moonVis = Math.max(0.18, 1 - weather.cloudCoverage * 0.72);
+    this.moonKey.intensity = 0.62 * (0.45 + 0.55 * moonVis);
+    this.nightSky.update(dt, weather.cloudCoverage, moonVis, this.pixelRatio);
+    const mistMat = this.mistRing.material;
+    if (mistMat instanceof THREE.MeshBasicMaterial) {
+      mistMat.opacity = 0.34 + Math.min(0.42, weather.fogDensity * 30);
+    }
+
+    const pos = this.vehicleVisuals.root.position;
+    const heading = telemetry?.headingRad ?? 0;
+    const speedMs = telemetry?.forwardSpeedMs ?? 0;
+    this.rainSystem.update(dt, weather.rainfall, pos, heading, speedMs);
+    this.windshieldEffects.setCompactCockpitFit(this.vehicleVisuals.usesGlbInterior());
+    this.windshieldEffects.update(dt, weather.rainfall, isCockpit);
+  }
+
+  /** Attach procedural night PMREM environment reflections only to glossy materials. */
+  attachRenderer(renderer: THREE.WebGLRenderer): void {
+    this.pixelRatio = renderer.getPixelRatio();
+    if (this.envTexture) {
+      this.envTexture.dispose();
+    }
+    this.envTexture = createMoonlitEnvTexture(renderer);
+    // Do NOT set scene.environment globally — scoping envMap avoids compiling heavy
+    // ENVMAP_PMREM PBR shaders for matte trees, bushes, terrain, shoulders, and trim.
+    this.roadAssets.asphaltMat.envMap = this.envTexture;
+    this.roadAssets.asphaltMat.needsUpdate = true;
+    this.roadAssets.guardrailMat.envMap = this.envTexture;
+    this.roadAssets.guardrailMat.envMapIntensity = 0.85;
+    this.roadAssets.guardrailMat.needsUpdate = true;
+    this.vehicleVisuals.setEnvMap(this.envTexture);
+    this.trafficManager.setEnvMap(this.envTexture);
+    void this.trafficManager.preloadModels();
+  }
+
+  syncVehicle(
+    telemetry: VehicleTelemetry,
+    nowMs: number,
+    prevTelemetry?: VehicleTelemetry | null,
+    alpha = 1,
+  ): void {
+    this.vehicleVisuals.sync(telemetry, nowMs, prevTelemetry, alpha);
+    const p = this.vehicleVisuals.root.position;
+    this.nightSky.followPosition(p.x, p.y, p.z);
+    this.treelineRing.position.set(p.x, p.y - 4, p.z);
+    this.ridgeRingNear.position.set(p.x, p.y - 7, p.z);
+    this.ridgeRingFar.position.set(p.x, p.y - 10, p.z);
+    this.mistRing.position.set(p.x, p.y + 8, p.z);
+
+    // Keep moon shadow frustum centered ahead of the player and texel-snapped to prevent crawling.
+    const sinY = Math.sin(telemetry.headingRad);
+    const cosY = Math.cos(telemetry.headingRad);
+    const snap = 0.5;
+    const tx = Math.round((p.x - sinY * 28) / snap) * snap;
+    const ty = Math.round(p.y / snap) * snap;
+    const tz = Math.round((p.z - cosY * 28) / snap) * snap;
+    this.moonKey.target.position.set(tx, ty, tz);
+    this.moonKey.position.set(
+      tx + MOON_DIR.x * 140,
+      ty + MOON_DIR.y * 140,
+      tz + MOON_DIR.z * 140,
+    );
+  }
+
+  /** Applies graphics quality preset live (shadow map size, mirror RT resolution, rain count). */
+  applyGraphicsPreset(preset: GraphicsPresetConfig, renderer?: THREE.WebGLRenderer): void {
+    this.moonKey.castShadow = preset.shadowsEnabled;
+    if (
+      this.moonKey.shadow.mapSize.x !== preset.shadowMapSize ||
+      this.moonKey.shadow.mapSize.y !== preset.shadowMapSize
+    ) {
+      this.moonKey.shadow.mapSize.set(preset.shadowMapSize, preset.shadowMapSize);
+      this.moonKey.shadow.map?.dispose();
+      this.moonKey.shadow.map = null;
+    }
+
+    this.mirrorsEnabled = preset.mirrorsEnabled;
+    if (preset.mirrorsEnabled) {
+      if (this.mirrorRT.width !== preset.mirrorWidth || this.mirrorRT.height !== preset.mirrorHeight) {
+        this.mirrorRT.setSize(preset.mirrorWidth, preset.mirrorHeight);
+        this.mirrorCamera.aspect = preset.mirrorWidth / preset.mirrorHeight;
+        this.mirrorCamera.updateProjectionMatrix();
+      }
+      this.vehicleVisuals.setMirrorTexture(this.mirrorRT.texture);
+    } else {
+      this.vehicleVisuals.setMirrorTexture(null);
+    }
+
+    this.rainSystem.setDensityScale(preset.rainScale);
+    if (renderer) {
+      this.pixelRatio = renderer.getPixelRatio();
+    }
+  }
+
+  /** Renders the rear highway/traffic into the shared Porsche interior mirror render target. */
+  updateMirrors(renderer: THREE.WebGLRenderer): void {
+    if (!this.mirrorsEnabled) {
+      return;
+    }
+    const carRoot = this.vehicleVisuals.root;
+    carRoot.updateMatrixWorld(true);
+
+    // Rear-facing camera just behind the Porsche rear deck looking straight back down the road.
+    this.mirrorCamPos.set(0, 0.72, 2.15).applyMatrix4(carRoot.matrixWorld);
+    this.mirrorLookAt.set(0, 0.42, 32).applyMatrix4(carRoot.matrixWorld);
+    this.mirrorCamera.position.copy(this.mirrorCamPos);
+    this.mirrorCamera.up.set(0, 1, 0);
+    this.mirrorCamera.lookAt(this.mirrorLookAt);
+
+    const prevVis = carRoot.visible;
+    const prevAutoShadow = renderer.shadowMap.autoUpdate;
+    carRoot.visible = false;
+    renderer.shadowMap.autoUpdate = false;
+
+    const prevTarget = renderer.getRenderTarget();
+    renderer.setRenderTarget(this.mirrorRT);
+    renderer.render(this.scene, this.mirrorCamera);
+    renderer.setRenderTarget(prevTarget);
+
+    renderer.shadowMap.autoUpdate = prevAutoShadow;
+    carRoot.visible = prevVis;
+  }
+
+  handleContextRestored(renderer?: THREE.WebGLRenderer): void {
+    this.asphaltTextures.map.needsUpdate = true;
+    this.asphaltTextures.roughnessMap.needsUpdate = true;
+    this.asphaltTextures.normalMap.needsUpdate = true;
+    this.shoulderTexture.needsUpdate = true;
+    this.mistTexture.needsUpdate = true;
+    this.nightSky.handleContextRestored();
+    if (renderer) {
+      this.attachRenderer(renderer);
+    }
+    this.vehicleVisuals.setMirrorTexture(this.mirrorRT.texture);
+    for (const mat of this.localMaterials) {
+      mat.needsUpdate = true;
+    }
+    this.roadAssets.asphaltMat.needsUpdate = true;
+    this.roadAssets.shoulderMat.needsUpdate = true;
+    this.roadAssets.terrainMat.needsUpdate = true;
+    this.roadAssets.edgeLineMat.needsUpdate = true;
+    this.roadAssets.centerDashMat.needsUpdate = true;
+    this.roadAssets.guardrailMat.needsUpdate = true;
+    this.roadAssets.guardrailPostMat.needsUpdate = true;
+    this.roadAssets.guardrailReflectorMat.needsUpdate = true;
+    this.roadAssets.delineatorLeftMat.needsUpdate = true;
+    this.roadAssets.delineatorRightMat.needsUpdate = true;
+    this.forestAssets.treeMaterial.needsUpdate = true;
+    this.forestAssets.bushMaterial.needsUpdate = true;
+    this.forestAssets.rockMaterial.needsUpdate = true;
+    this.vehicleVisuals.handleContextRestored();
+    this.rainSystem.handleContextRestored();
+    this.windshieldEffects.handleContextRestored();
+    this.trafficManager.handleContextRestored();
+  }
+
+  applyRebaseShift(delta: Vec3): void {
+    this.worldStreamer.applyRebaseShift(delta);
+    this.trafficManager.applyRebaseShift(delta);
+    this.nightSky.applyRebaseShift(delta);
+    this.treelineRing.position.x += delta.x;
+    this.treelineRing.position.y += delta.y;
+    this.treelineRing.position.z += delta.z;
+    this.ridgeRingNear.position.x += delta.x;
+    this.ridgeRingNear.position.y += delta.y;
+    this.ridgeRingNear.position.z += delta.z;
+    this.ridgeRingFar.position.x += delta.x;
+    this.ridgeRingFar.position.y += delta.y;
+    this.ridgeRingFar.position.z += delta.z;
+    this.mistRing.position.x += delta.x;
+    this.mistRing.position.y += delta.y;
+    this.mistRing.position.z += delta.z;
+    this.moonKey.position.x += delta.x;
+    this.moonKey.position.y += delta.y;
+    this.moonKey.position.z += delta.z;
+    this.moonKey.target.position.x += delta.x;
+    this.moonKey.target.position.y += delta.y;
+    this.moonKey.target.position.z += delta.z;
+  }
+
+  dispose(): void {
+    this.trafficManager.dispose();
+    this.rainSystem.dispose();
+    this.windshieldEffects.dispose();
+    this.worldStreamer.dispose();
+    this.vehicleVisuals.dispose();
+    this.roadAssets.dispose();
+    this.forestAssets.dispose();
+    this.asphaltTextures.dispose();
+    this.shoulderTexture.dispose();
+    this.mistTexture.dispose();
+    this.nightSky.dispose();
+    this.mirrorRT.dispose();
+    this.envTexture?.dispose();
+    this.envTexture = null;
+    for (const geo of this.localGeometries) {
+      geo.dispose();
+    }
+    for (const mat of this.localMaterials) {
+      mat.dispose();
+    }
+    this.localGeometries.length = 0;
+    this.localMaterials.length = 0;
+    this.scene.clear();
+  }
+
+  private createSharedRoadAssets(): SharedRoadAssets {
+    // Tactile moonlit asphalt with high-res mineral aggregate & tangent-space normalMap!
+    const asphaltMat = new THREE.MeshStandardMaterial({
+      color: '#a8b6c9',
+      map: this.asphaltTextures.map,
+      roughnessMap: this.asphaltTextures.roughnessMap,
+      normalMap: this.asphaltTextures.normalMap,
+      normalScale: new THREE.Vector2(0.72, 0.72),
+      roughness: 0.92,
+      metalness: 0.04,
+      envMapIntensity: 0.18,
+    });
+    const shoulderMat = new THREE.MeshLambertMaterial({
+      color: '#8f9bab',
+      map: this.shoulderTexture,
+    });
+    const terrainMat = new THREE.MeshLambertMaterial({
+      color: '#0c1520',
+    });
+    const edgeLineMat = new THREE.MeshLambertMaterial({
+      color: '#dce6f5',
+      emissive: '#586c87',
+      emissiveIntensity: 0.45,
+    });
+    const centerDashMat = new THREE.MeshLambertMaterial({
+      color: '#facc15',
+      emissive: '#b4740d',
+      emissiveIntensity: 0.58,
+    });
+    const guardrailMat = new THREE.MeshStandardMaterial({
+      color: '#8f9fb5',
+      roughness: 0.36,
+      metalness: 0.72,
+      side: THREE.DoubleSide,
+    });
+    const guardrailPostGeo = new THREE.BoxGeometry(0.11, 0.78, 0.11);
+    const guardrailPostMat = new THREE.MeshLambertMaterial({
+      color: '#4e5b6e',
+    });
+    const guardrailReflectorGeo = new THREE.BoxGeometry(0.06, 0.11, 0.28);
+    const guardrailReflectorMat = new THREE.MeshBasicMaterial({ color: '#ff9f2e' });
+
+    const delineatorGeo = new THREE.BoxGeometry(0.12, 1.05, 0.06);
+    const delineatorLeftMat = new THREE.MeshLambertMaterial({
+      color: '#b0bac7',
+      emissive: '#f59e0b',
+      emissiveIntensity: 0.95,
+    });
+    const delineatorRightMat = new THREE.MeshLambertMaterial({
+      color: '#e2e8f0',
+      emissive: '#ffaa3b',
+      emissiveIntensity: 0.85,
+    });
+
+    return {
+      asphaltMat,
+      shoulderMat,
+      terrainMat,
+      edgeLineMat,
+      centerDashMat,
+      guardrailMat,
+      guardrailPostGeo,
+      guardrailPostMat,
+      guardrailReflectorGeo,
+      guardrailReflectorMat,
+      delineatorGeo,
+      delineatorLeftMat,
+      delineatorRightMat,
+      dispose() {
+        asphaltMat.dispose();
+        shoulderMat.dispose();
+        terrainMat.dispose();
+        edgeLineMat.dispose();
+        centerDashMat.dispose();
+        guardrailMat.dispose();
+        guardrailPostGeo.dispose();
+        guardrailPostMat.dispose();
+        guardrailReflectorGeo.dispose();
+        guardrailReflectorMat.dispose();
+        delineatorGeo.dispose();
+        delineatorLeftMat.dispose();
+        delineatorRightMat.dispose();
+      },
+    };
+  }
+
+  private createHorizontalMistBandTexture(): THREE.CanvasTexture {
+    const w = 128;
+    const h = 128;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d')!;
+    const grad = ctx.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0.0, 'rgba(30, 50, 82, 0.0)');
+    grad.addColorStop(0.32, 'rgba(66, 94, 134, 0.22)');
+    grad.addColorStop(0.62, 'rgba(84, 114, 152, 0.36)');
+    grad.addColorStop(0.86, 'rgba(42, 62, 92, 0.18)');
+    grad.addColorStop(1.0, 'rgba(18, 28, 44, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  private createMountainRingGeometry(
+    radius: number,
+    radialSegments: number,
+    baseHeight: number,
+    amplitude: number,
+    phase: number,
+    isTreeline: boolean,
+    bottomHex: string,
+    crestHex: string,
+  ): THREE.BufferGeometry {
+    const positions: number[] = [];
+    const colors: number[] = [];
+    const indices: number[] = [];
+    const bot = new THREE.Color(bottomHex);
+    const top = new THREE.Color(crestHex);
+
+    for (let i = 0; i <= radialSegments; i += 1) {
+      const a = (i / radialSegments) * Math.PI * 2;
+      const x = Math.cos(a) * radius;
+      const z = Math.sin(a) * radius;
+
+      let h: number;
+      if (isTreeline) {
+        // Jagged dense pine-spire silhouette directly behind roadside tree trunks.
+        const rolling = Math.sin(a * 7 + phase) * 3.8 + Math.cos(a * 13 + phase * 1.4) * 2.2;
+        const spire = Math.abs(Math.sin(a * 36 + phase * 2.1)) * (amplitude * 0.65)
+                    + ((i % 3 === 0 ? 1 : 0.45) * amplitude * 0.35);
+        h = baseHeight + rolling + spire;
+      } else {
+        // Sweeping layered alpine mountain ranges with craggy secondary peaks.
+        const major = Math.pow(0.5 + 0.5 * Math.sin(a * 4 + phase), 1.35) * amplitude * 0.85;
+        const ridge = Math.sin(a * 9 + phase * 1.7) * amplitude * 0.32
+                    + Math.cos(a * 17 + phase * 2.3) * amplitude * 0.16
+                    + Math.abs(Math.sin(a * 29 + phase)) * amplitude * 0.14;
+        h = baseHeight + major + ridge;
+      }
+
+      positions.push(x, -18, z, x, h, z);
+      colors.push(bot.r, bot.g, bot.b, top.r, top.g, top.b);
+      if (i < radialSegments) {
+        const b = i * 2;
+        indices.push(b, b + 2, b + 1, b + 2, b + 3, b + 1);
+      }
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    geo.setIndex(indices);
+    return geo;
+  }
+}

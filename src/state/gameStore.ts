@@ -1,0 +1,125 @@
+import { create } from 'zustand';
+import type { RendererStatus } from '../diagnostics/types.ts';
+import type { CameraMode } from '../engine/CameraManager.ts';
+import type { WeatherMode } from '../weather/WeatherManager.ts';
+import {
+  loadUserSettings,
+  saveUserSettings,
+  type GraphicsPresetId,
+} from './graphicsSettings.ts';
+import {
+  applyRunProgress,
+  loadDriveRecords,
+  saveDriveRecords,
+  type DriveRecords,
+} from './driveRecords.ts';
+
+interface GameUiState {
+  rendererStatus: RendererStatus;
+  statusMessage: string | null;
+  contextRecoveryTimedOut: boolean;
+  diagnosticsOpen: boolean;
+  audioOpen: boolean;
+  started: boolean;
+  paused: boolean;
+  cameraMode: CameraMode;
+  headlightsOn: boolean;
+  weatherMode: WeatherMode;
+  graphicsPreset: GraphicsPresetId;
+  tiltSteeringEnabled: boolean;
+  tiltMessage: string | null;
+  records: DriveRecords;
+  currentRunMeters: number;
+  newBestReached: boolean;
+  setRendererState: (status: RendererStatus, message: string | null) => void;
+  setContextRecoveryTimedOut: (timedOut: boolean) => void;
+  toggleDiagnostics: () => void;
+  toggleAudioPanel: () => void;
+  setStarted: (started: boolean) => void;
+  setPaused: (paused: boolean) => void;
+  setCameraMode: (mode: CameraMode) => void;
+  setHeadlightsOn: (on: boolean) => void;
+  setWeatherMode: (mode: WeatherMode) => void;
+  setGraphicsPreset: (preset: GraphicsPresetId) => void;
+  setTiltState: (enabled: boolean, message: string | null) => void;
+  incrementDriveCount: () => void;
+  recordDistanceProgress: (prevRunMeters: number, nextRunMeters: number) => void;
+  resetCurrentRunMeters: () => void;
+  clearNewBestFlag: () => void;
+}
+
+const initialSettings = loadUserSettings();
+
+export const useGameStore = create<GameUiState>((set) => ({
+  rendererStatus: 'pending',
+  statusMessage: null,
+  contextRecoveryTimedOut: false,
+  diagnosticsOpen: false, // Closed by default so the cockpit highway view stays minimal & cinematic
+  audioOpen: false,
+  started: false,
+  paused: false,
+  cameraMode: 'chase',
+  headlightsOn: true,
+  weatherMode: 'dynamic',
+  graphicsPreset: initialSettings.graphicsPreset,
+  tiltSteeringEnabled: false, // Must be explicitly re-enabled after permission check on iOS
+  tiltMessage: null,
+  records: loadDriveRecords(),
+  currentRunMeters: 0,
+  newBestReached: false,
+  setRendererState: (rendererStatus, statusMessage) =>
+    set((state) => {
+      if (state.rendererStatus === rendererStatus && state.statusMessage === statusMessage) {
+        return state;
+      }
+      return {
+        rendererStatus,
+        statusMessage,
+        contextRecoveryTimedOut:
+          rendererStatus === 'context_lost' ? state.contextRecoveryTimedOut : false,
+      };
+    }),
+  setContextRecoveryTimedOut: (contextRecoveryTimedOut) => set({ contextRecoveryTimedOut }),
+  toggleDiagnostics: () => set((state) => ({ diagnosticsOpen: !state.diagnosticsOpen })),
+  toggleAudioPanel: () => set((state) => ({ audioOpen: !state.audioOpen })),
+  setStarted: (started) => set({ started }),
+  setPaused: (paused) => set({ paused }),
+  setCameraMode: (cameraMode) => set({ cameraMode }),
+  setHeadlightsOn: (headlightsOn) => set({ headlightsOn }),
+  setWeatherMode: (weatherMode) => set({ weatherMode }),
+  setGraphicsPreset: (graphicsPreset) =>
+    set((state) => {
+      saveUserSettings({ graphicsPreset, tiltSteeringEnabled: state.tiltSteeringEnabled });
+      return { graphicsPreset };
+    }),
+  setTiltState: (tiltSteeringEnabled, tiltMessage) =>
+    set((state) => {
+      saveUserSettings({ graphicsPreset: state.graphicsPreset, tiltSteeringEnabled });
+      return { tiltSteeringEnabled, tiltMessage };
+    }),
+  incrementDriveCount: () =>
+    set((state) => {
+      const next: DriveRecords = {
+        ...state.records,
+        totalDrives: state.records.totalDrives + 1,
+      };
+      saveDriveRecords(next);
+      return { records: next, currentRunMeters: 0, newBestReached: false };
+    }),
+  recordDistanceProgress: (prevRunMeters, nextRunMeters) =>
+    set((state) => {
+      const result = applyRunProgress(state.records, prevRunMeters, nextRunMeters);
+      if (!result.changed) {
+        return { currentRunMeters: Math.max(state.currentRunMeters, nextRunMeters) };
+      }
+      saveDriveRecords(result.records);
+      return {
+        records: result.records,
+        currentRunMeters: Math.max(state.currentRunMeters, nextRunMeters),
+        newBestReached:
+          state.newBestReached || (result.newBest && state.records.bestRunMeters >= 100),
+      };
+    }),
+  resetCurrentRunMeters: () => set({ currentRunMeters: 0, newBestReached: false }),
+  clearNewBestFlag: () => set({ newBestReached: false }),
+}));

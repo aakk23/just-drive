@@ -1,0 +1,289 @@
+import * as THREE from 'three';
+import { generateForestPlacements, type ForestPlacementData } from '../environment/ForestGenerator.ts';
+import type { SharedForestAssets } from '../environment/TreeManager.ts';
+import { ObjectPool } from './ObjectPool.ts';
+import { OriginRebaser } from './OriginRebaser.ts';
+import { buildRoadSegmentData } from './RoadGenerator.ts';
+import { RoadSegment, type SharedRoadAssets } from './RoadSegment.ts';
+import { RoadSpline } from './RoadSpline.ts';
+import {
+  DEFAULT_WORLD_SEED,
+  SEGMENTS_AHEAD,
+  SEGMENTS_BEHIND,
+  type RoadSpawnPoint,
+  type Vec3,
+} from './types.ts';
+
+export interface StaticObstacleCollider {
+  kind: 'cylinder' | 'sphere';
+  position: Vec3; // Relative to segment localOrigin
+  radius: number;
+  halfHeight?: number;
+}
+
+export interface WorldColliderBridge {
+  addRoadSegmentCollider(
+    segmentIndex: number,
+    vertices: Float32Array,
+    indices: Uint32Array,
+    localOrigin: Vec3,
+  ): void;
+  addSegmentBarrierCollider(
+    segmentIndex: number,
+    vertices: Float32Array,
+    indices: Uint32Array,
+    localOrigin: Vec3,
+  ): void;
+  addSegmentObstacleColliders(
+    segmentIndex: number,
+    obstacles: StaticObstacleCollider[],
+    localOrigin: Vec3,
+  ): void;
+  removeRoadSegmentCollider(segmentIndex: number): void;
+  translateAllSegmentColliders(delta: Vec3): void;
+  clearRoadSegmentColliders(): void;
+}
+
+const _matPos = new THREE.Vector3();
+const _matQuat = new THREE.Quaternion();
+const _matScale = new THREE.Vector3();
+
+function extractForestObstacles(forestData: ForestPlacementData): StaticObstacleCollider[] {
+  const obstacles: StaticObstacleCollider[] = [];
+  const treeLists = [
+    forestData.pineAMatrices,
+    forestData.pineBMatrices,
+    forestData.pineCMatrices,
+    forestData.pineDMatrices,
+  ];
+  for (const list of treeLists) {
+    for (const m of list) {
+      m.decompose(_matPos, _matQuat, _matScale);
+      const r = Math.max(0.28, 0.36 * _matScale.x);
+      obstacles.push({
+        kind: 'cylinder',
+        position: { x: _matPos.x, y: _matPos.y + 3.8, z: _matPos.z },
+        radius: r,
+        halfHeight: 4.2,
+      });
+    }
+  }
+  for (const m of forestData.rockMatrices) {
+    m.decompose(_matPos, _matQuat, _matScale);
+    obstacles.push({
+      kind: 'sphere',
+      position: { x: _matPos.x, y: _matPos.y + 0.35, z: _matPos.z },
+      radius: Math.max(0.45, 0.85 * _matScale.x),
+    });
+  }
+  return obstacles;
+}
+
+/**
+ * Coordinates the endless seeded forest highway:
+ * - Streams 5 segments ahead and 2 behind (`8` active = `1.6 km`).
+ * - Recycles RoadSegment containers through ObjectPool.
+ * - Triggers atomic OriginRebaser shifts to keep coordinates near `(0, 0, 0)` forever.
+ */
+export class WorldStreamer {
+  readonly spline: RoadSpline;
+  readonly rebaser: OriginRebaser;
+  private readonly parentGroup: THREE.Group;
+  private readonly pool: ObjectPool<RoadSegment>;
+  private readonly active = new Map<number, RoadSegment>();
+  private currentSegmentIndex = 0;
+  private colliderBridge: WorldColliderBridge | null = null;
+
+  constructor(
+    parentGroup: THREE.Group,
+    roadAssets: SharedRoadAssets,
+    forestAssets: SharedForestAssets,
+    worldSeed: number = DEFAULT_WORLD_SEED,
+  ) {
+    this.spline = new RoadSpline(worldSeed);
+    this.rebaser = new OriginRebaser(800, 180);
+    this.parentGroup = parentGroup;
+    this.pool = new ObjectPool<RoadSegment>(
+      () => {
+        const seg = new RoadSegment(roadAssets, forestAssets);
+        this.parentGroup.add(seg.group);
+        return seg;
+      },
+      {
+        onRelease: (seg) => seg.clear(),
+        onDispose: (seg) => {
+          this.parentGroup.remove(seg.group);
+          seg.dispose();
+        },
+      },
+    );
+  }
+
+  get activeSegmentCount(): number {
+    return this.active.size;
+  }
+
+  get segmentIndex(): number {
+    return this.currentSegmentIndex;
+  }
+
+  get pooledSegmentCount(): number {
+    return this.pool.pooledCount;
+  }
+
+  get totalSegmentsCreated(): number {
+    return this.pool.totalCreated;
+  }
+
+  getSpawnPoint(): RoadSpawnPoint {
+    return this.spline.getSpawnPoint();
+  }
+
+  attachColliderBridge(bridge: WorldColliderBridge): void {
+    this.colliderBridge = bridge;
+    // Register road, guardrail barrier, tree trunk & boulder colliders for initial window.
+    for (const [idx] of this.active) {
+      const frames = this.spline.sampleSegmentFrames(idx);
+      const localOrigin = this.rebaser.toLocal(frames[0]!.position);
+      const data = buildRoadSegmentData(idx, frames, this.spline.worldSeed);
+      const forestData = generateForestPlacements(idx, frames, this.spline.worldSeed);
+      bridge.addRoadSegmentCollider(idx, data.colliderVertices, data.colliderIndices, localOrigin);
+      bridge.addSegmentBarrierCollider(idx, data.barrierVertices, data.barrierIndices, localOrigin);
+      bridge.addSegmentObstacleColliders(idx, extractForestObstacles(forestData), localOrigin);
+      data.asphaltGeometry.dispose();
+      data.shoulderGeometry.dispose();
+      data.terrainGeometry.dispose();
+      data.edgeLineGeometry.dispose();
+      data.centerDashGeometry.dispose();
+      data.guardrailGeometry?.dispose();
+    }
+  }
+
+  initInitialWindow(): void {
+    this.currentSegmentIndex = 0;
+    this.ensureWindow(0);
+  }
+
+  /**
+   * Advances `currentSegmentIndex` using proximity against local active segment bounds
+   * and streams in new segments ahead while recycling old segments behind.
+   */
+  update(localPlayerPos: Vec3): boolean {
+    const detected = this.findNearestSegmentIndex(localPlayerPos);
+    if (detected !== this.currentSegmentIndex) {
+      this.currentSegmentIndex = detected;
+      this.ensureWindow(detected);
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Translates all active visual segments & Rapier colliders by `delta` during origin rebasing.
+   */
+  applyRebaseShift(delta: Vec3): void {
+    for (const seg of this.active.values()) {
+      seg.translateBy(delta.x, delta.y, delta.z);
+    }
+    this.colliderBridge?.translateAllSegmentColliders(delta);
+  }
+
+  reset(): RoadSpawnPoint {
+    for (const [idx, seg] of this.active) {
+      this.colliderBridge?.removeRoadSegmentCollider(idx);
+      this.pool.release(seg);
+    }
+    this.active.clear();
+    this.colliderBridge?.clearRoadSegmentColliders();
+    this.rebaser.reset();
+    this.currentSegmentIndex = 0;
+    this.ensureWindow(0);
+    return this.getSpawnPoint();
+  }
+
+  dispose(): void {
+    for (const [idx, seg] of this.active) {
+      this.colliderBridge?.removeRoadSegmentCollider(idx);
+      this.parentGroup.remove(seg.group);
+      seg.dispose();
+    }
+    this.active.clear();
+    this.pool.disposeAll();
+    this.colliderBridge = null;
+  }
+
+  private ensureWindow(centerIdx: number): void {
+    const minIdx = centerIdx - SEGMENTS_BEHIND;
+    const maxIdx = centerIdx + SEGMENTS_AHEAD;
+
+    // 1. Recycle out-of-window segments first so pool handles new ones with zero extra allocations.
+    for (const [idx, seg] of this.active) {
+      if (idx < minIdx || idx > maxIdx) {
+        this.colliderBridge?.removeRoadSegmentCollider(idx);
+        this.pool.release(seg);
+        this.active.delete(idx);
+      }
+    }
+
+    // 2. Spawn missing segments in window.
+    for (let idx = minIdx; idx <= maxIdx; idx += 1) {
+      if (this.active.has(idx)) {
+        continue;
+      }
+      const frames = this.spline.sampleSegmentFrames(idx);
+      const localOrigin = this.rebaser.toLocal(frames[0]!.position);
+      const roadData = buildRoadSegmentData(idx, frames, this.spline.worldSeed);
+      const forestData = generateForestPlacements(idx, frames, this.spline.worldSeed);
+
+      const seg = this.pool.acquire();
+      seg.populate(roadData, forestData, localOrigin);
+      this.active.set(idx, seg);
+
+      if (this.colliderBridge) {
+        this.colliderBridge.addRoadSegmentCollider(
+          idx,
+          roadData.colliderVertices,
+          roadData.colliderIndices,
+          localOrigin,
+        );
+        this.colliderBridge.addSegmentBarrierCollider(
+          idx,
+          roadData.barrierVertices,
+          roadData.barrierIndices,
+          localOrigin,
+        );
+        this.colliderBridge.addSegmentObstacleColliders(
+          idx,
+          extractForestObstacles(forestData),
+          localOrigin,
+        );
+      }
+    }
+  }
+
+  private findNearestSegmentIndex(localPlayerPos: Vec3): number {
+    let bestIdx = this.currentSegmentIndex;
+    let bestDistSq = Infinity;
+
+    for (let delta = -2; delta <= 3; delta += 1) {
+      const idx = this.currentSegmentIndex + delta;
+      const startAnchor = this.spline.getSegmentAnchor(idx);
+      const endAnchor = this.spline.getSegmentAnchor(idx + 1);
+      const midLogical = {
+        x: (startAnchor.x + endAnchor.x) * 0.5,
+        y: (startAnchor.y + endAnchor.y) * 0.5,
+        z: (startAnchor.z + endAnchor.z) * 0.5,
+      };
+      const midLocal = this.rebaser.toLocal(midLogical);
+      const dx = localPlayerPos.x - midLocal.x;
+      const dz = localPlayerPos.z - midLocal.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < bestDistSq) {
+        bestDistSq = d2;
+        bestIdx = idx;
+      }
+    }
+
+    return bestIdx;
+  }
+}

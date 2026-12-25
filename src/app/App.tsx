@@ -1,0 +1,72 @@
+import { useEffect, useRef } from 'react';
+import { GameEngine } from '../engine/GameEngine.ts';
+import { useGameStore } from '../state/gameStore.ts';
+import { AudioPanel } from '../ui/AudioPanel.tsx';
+import { ContextFallback } from '../ui/ContextFallback.tsx';
+import { DiagnosticsOverlay } from '../ui/DiagnosticsOverlay.tsx';
+import { HUD } from '../ui/HUD.tsx';
+import { PauseMenu } from '../ui/PauseMenu.tsx';
+import { StartMenu } from '../ui/StartMenu.tsx';
+import { TouchControls } from '../ui/TouchControls.tsx';
+
+export function App() {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const engineRef = useRef<GameEngine | null>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) {
+      return;
+    }
+
+    const {
+      setRendererState,
+      setContextRecoveryTimedOut,
+      setStarted,
+      incrementDriveCount,
+      recordDistanceProgress,
+      resetCurrentRunMeters,
+      setPaused,
+      setCameraMode,
+      setHeadlightsOn,
+      setWeatherMode,
+      setGraphicsPreset,
+      setTiltState,
+    } = useGameStore.getState();
+
+    const engine = new GameEngine(canvas, {
+      onRendererStatusChange: (status, message) => setRendererState(status, message),
+      onContextRecoveryTimeout: () => setContextRecoveryTimedOut(true),
+      onStartedChange: (started) => setStarted(started),
+      onDriveStarted: () => incrementDriveCount(),
+      onDistanceProgress: (prevMeters, nextMeters) => recordDistanceProgress(prevMeters, nextMeters),
+      onRunReset: () => resetCurrentRunMeters(),
+      onPausedChange: (paused) => setPaused(paused),
+      onCameraModeChange: (mode) => setCameraMode(mode),
+      onHeadlightsChange: (on) => setHeadlightsOn(on),
+      onWeatherModeChange: (mode) => setWeatherMode(mode),
+      onGraphicsPresetChange: (preset) => setGraphicsPreset(preset),
+      onTiltChange: (enabled, msg) => setTiltState(enabled, msg),
+    });
+    engineRef.current = engine;
+    engine.init();
+
+    return () => {
+      engine.dispose();
+      engineRef.current = null;
+    };
+  }, []);
+
+  return (
+    <main className="app-root">
+      <canvas ref={canvasRef} className="render-canvas" data-testid="render-canvas" />
+      <StartMenu engineRef={engineRef} />
+      <HUD engineRef={engineRef} />
+      <AudioPanel engineRef={engineRef} />
+      <DiagnosticsOverlay engineRef={engineRef} />
+      <TouchControls engineRef={engineRef} />
+      <PauseMenu engineRef={engineRef} />
+      <ContextFallback />
+    </main>
+  );
+}
