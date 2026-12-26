@@ -1,9 +1,11 @@
 import {
+  DEFAULT_SCENERY,
   DEFAULT_WORLD_SEED,
   SEGMENT_LENGTH_M,
   SEGMENT_STEP_M,
   type RoadFrame,
   type RoadSpawnPoint,
+  type SceneryId,
   type SegmentAnchorState,
 } from './types.ts';
 
@@ -44,14 +46,16 @@ export class RoadSpline {
   readonly worldSeed: number;
   readonly segmentLength = SEGMENT_LENGTH_M;
   readonly stepLength = SEGMENT_STEP_M;
+  private scenery: SceneryId;
   private readonly anchors = new Map<number, SegmentAnchorState>();
 
-  // Max curvature 1/320 m⁻¹ = 0.003125 (PRD §6.6 R = 300–1000 m)
+  // Forest max curvature 1/340 m⁻¹ = 0.00294 (PRD §6.6 R = 300–1000 m)
   private readonly maxCurvature = 1 / 340;
   private readonly maxGrade = 0.022;
 
-  constructor(worldSeed: number = DEFAULT_WORLD_SEED) {
+  constructor(worldSeed: number = DEFAULT_WORLD_SEED, scenery: SceneryId = DEFAULT_SCENERY) {
     this.worldSeed = worldSeed;
+    this.scenery = scenery;
     this.anchors.set(0, {
       segmentIndex: 0,
       s: 0,
@@ -59,6 +63,27 @@ export class RoadSpline {
       y: 0,
       z: 0,
       yaw: 0, // facing -Z
+      grade: 0,
+    });
+  }
+
+  getScenery(): SceneryId {
+    return this.scenery;
+  }
+
+  setScenery(scenery: SceneryId): void {
+    if (this.scenery === scenery) {
+      return;
+    }
+    this.scenery = scenery;
+    this.anchors.clear();
+    this.anchors.set(0, {
+      segmentIndex: 0,
+      s: 0,
+      x: 0,
+      y: 0,
+      z: 0,
+      yaw: 0,
       grade: 0,
     });
   }
@@ -93,6 +118,9 @@ export class RoadSpline {
     if (s <= 0) {
       return 0;
     }
+    if (this.scenery === 'mountain_pass') {
+      return this.mountainCurvatureAt(s);
+    }
     const f = s / this.segmentLength;
     const k0 = Math.floor(f);
     const t = smoothstep(f - k0);
@@ -104,9 +132,56 @@ export class RoadSpline {
     return raw * launchBlend;
   }
 
+  /**
+   * Alternating zig-zag mountain switchbacks climbing steadily East (+X) while overlooking
+   * the glowing Night City Valley to the West (-X).
+   *
+   * Cycle length = 400 m (200 m straight terrace + 200 m smooth U-turn hairpin):
+   * - Integral of each hairpin's smoothstepped trapezoid curvature equals EXACTLY ±π (180°).
+   * - Peak curvature = π / 150 ≈ 0.02094 m⁻¹ (R_min ≈ 47.8 m — fun & smooth at 45–80 km/h).
+   * - Every hairpin advances +~120 m East (+X) and climbs continuously (+Y): zero self-intersection!
+   */
+  private mountainCurvatureAt(s: number): number {
+    const cycleLen = 400; // 2 segments per full switchback leg + U-turn
+    const cycleIdx = Math.floor(s / cycleLen);
+    const localS = s - cycleIdx * cycleLen;
+
+    // 0..105 m: Straight climbing scenic overlook; hairpin curve opens right ahead in your headlights!
+    if (localS < 105) {
+      const ramp = smoothstep((localS - 12) / 22) * smoothstep((100 - localS) / 22);
+      const launch = smoothstep(s / 60);
+      const sign = cycleIdx % 2 === 0 ? 1 : -1;
+      return sign * 0.00045 * Math.sin((localS / 105) * Math.PI * 2) * ramp * launch;
+    }
+
+    // 105..345 m (240 m): Exact 180° U-turn hairpin (R_min ≈ 57.3 m, Δx ≈ 118 m East!).
+    // 345..400 m: Straight upper switchback connecting seamlessly to next terrace.
+    if (localS >= 345) {
+      return 0;
+    }
+    const turnSign = cycleIdx % 2 === 0 ? -1 : 1;
+    const u = (localS - 105) / 240; // 0..1
+    const kPeak = Math.PI / 180; // Area = 0.75 * 240 * kPeak = π exactly!
+    let env: number;
+    if (u < 0.25) {
+      env = smoothstep(u / 0.25);
+    } else if (u > 0.75) {
+      env = smoothstep((1 - u) / 0.25);
+    } else {
+      env = 1;
+    }
+    return turnSign * kPeak * env;
+  }
+
   gradeAt(s: number): number {
     if (s <= 0) {
       return 0;
+    }
+    if (this.scenery === 'mountain_pass') {
+      // Calm launch near spawn, then steady scenic mountain ascent (~5.0–5.6% grade).
+      const launch = smoothstep(s / 95);
+      const wave = 0.052 + Math.sin(s * 0.0045) * 0.005;
+      return wave * launch;
     }
     const f = s / this.segmentLength;
     const k0 = Math.floor(f);

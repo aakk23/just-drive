@@ -36,14 +36,19 @@ describe('graphicsSettings presets & persistence', () => {
 
   it('saves, reloads, and sanitizes corrupt settings', () => {
     const store = createMemoryStorage();
-    saveUserSettings({ graphicsPreset: 'low', tiltSteeringEnabled: true }, store);
+    saveUserSettings(
+      { graphicsPreset: 'low', tiltSteeringEnabled: true, scenery: 'mountain_pass' },
+      store,
+    );
     expect(loadUserSettings(store)).toEqual({
       graphicsPreset: 'low',
       tiltSteeringEnabled: true,
+      scenery: 'mountain_pass',
     });
 
-    store.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ graphicsPreset: 'ultra' }));
+    store.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ graphicsPreset: 'ultra', scenery: 'mars' }));
     expect(['high', 'balanced', 'low']).toContain(loadUserSettings(store).graphicsPreset);
+    expect(loadUserSettings(store).scenery).toBe('forest');
 
     store.setItem(SETTINGS_STORAGE_KEY, '{broken');
     expect(['high', 'balanced', 'low']).toContain(loadUserSettings(store).graphicsPreset);

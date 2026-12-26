@@ -2,6 +2,7 @@ import type { GameEngine } from '../engine/GameEngine.ts';
 import { GRAPHICS_PRESETS } from '../state/graphicsSettings.ts';
 import { formatDistanceKm } from '../state/driveRecords.ts';
 import { useGameStore } from '../state/gameStore.ts';
+import { SCENERY_OPTIONS } from '../world/types.ts';
 
 interface StartMenuProps {
   engineRef: React.RefObject<GameEngine | null>;
@@ -12,8 +13,11 @@ export function StartMenu({ engineRef }: StartMenuProps) {
   const rendererStatus = useGameStore((s) => s.rendererStatus);
   const cameraMode = useGameStore((s) => s.cameraMode);
   const weatherMode = useGameStore((s) => s.weatherMode);
+  const scenery = useGameStore((s) => s.scenery);
   const graphicsPreset = useGameStore((s) => s.graphicsPreset);
   const records = useGameStore((s) => s.records);
+  const sceneryLabel =
+    SCENERY_OPTIONS.find((o) => o.id === scenery)?.label.toUpperCase() ?? 'FOREST';
 
   if (
     started ||
@@ -49,6 +53,16 @@ export function StartMenu({ engineRef }: StartMenuProps) {
           >
             <span>Start Driving</span>
             <span className="start-item-value" aria-hidden="true">↵</span>
+          </button>
+
+          <button
+            type="button"
+            className="start-item"
+            onClick={() => engineRef.current?.cycleScenery()}
+            data-testid="start-btn-scenery"
+          >
+            <span>Scenery</span>
+            <span className="start-item-value">{sceneryLabel}</span>
           </button>
 
           <button

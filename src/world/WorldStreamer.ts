@@ -7,10 +7,12 @@ import { buildRoadSegmentData } from './RoadGenerator.ts';
 import { RoadSegment, type SharedRoadAssets } from './RoadSegment.ts';
 import { RoadSpline } from './RoadSpline.ts';
 import {
+  DEFAULT_SCENERY,
   DEFAULT_WORLD_SEED,
   SEGMENTS_AHEAD,
   SEGMENTS_BEHIND,
   type RoadSpawnPoint,
+  type SceneryId,
   type Vec3,
 } from './types.ts';
 
@@ -99,8 +101,9 @@ export class WorldStreamer {
     roadAssets: SharedRoadAssets,
     forestAssets: SharedForestAssets,
     worldSeed: number = DEFAULT_WORLD_SEED,
+    scenery: SceneryId = DEFAULT_SCENERY,
   ) {
-    this.spline = new RoadSpline(worldSeed);
+    this.spline = new RoadSpline(worldSeed, scenery);
     this.rebaser = new OriginRebaser(800, 180);
     this.parentGroup = parentGroup;
     this.pool = new ObjectPool<RoadSegment>(
@@ -135,18 +138,28 @@ export class WorldStreamer {
     return this.pool.totalCreated;
   }
 
+  getScenery(): SceneryId {
+    return this.spline.getScenery();
+  }
+
+  setScenery(scenery: SceneryId): RoadSpawnPoint {
+    this.spline.setScenery(scenery);
+    return this.reset();
+  }
+
   getSpawnPoint(): RoadSpawnPoint {
     return this.spline.getSpawnPoint();
   }
 
   attachColliderBridge(bridge: WorldColliderBridge): void {
     this.colliderBridge = bridge;
+    const scenery = this.spline.getScenery();
     // Register road, guardrail barrier, tree trunk & boulder colliders for initial window.
     for (const [idx] of this.active) {
       const frames = this.spline.sampleSegmentFrames(idx);
       const localOrigin = this.rebaser.toLocal(frames[0]!.position);
-      const data = buildRoadSegmentData(idx, frames, this.spline.worldSeed);
-      const forestData = generateForestPlacements(idx, frames, this.spline.worldSeed);
+      const data = buildRoadSegmentData(idx, frames, this.spline.worldSeed, scenery);
+      const forestData = generateForestPlacements(idx, frames, this.spline.worldSeed, scenery);
       bridge.addRoadSegmentCollider(idx, data.colliderVertices, data.colliderIndices, localOrigin);
       bridge.addSegmentBarrierCollider(idx, data.barrierVertices, data.barrierIndices, localOrigin);
       bridge.addSegmentObstacleColliders(idx, extractForestObstacles(forestData), localOrigin);
@@ -226,17 +239,19 @@ export class WorldStreamer {
     }
 
     // 2. Spawn missing segments in window.
+    const scenery = this.spline.getScenery();
+    const isMountain = scenery === 'mountain_pass';
     for (let idx = minIdx; idx <= maxIdx; idx += 1) {
       if (this.active.has(idx)) {
         continue;
       }
       const frames = this.spline.sampleSegmentFrames(idx);
       const localOrigin = this.rebaser.toLocal(frames[0]!.position);
-      const roadData = buildRoadSegmentData(idx, frames, this.spline.worldSeed);
-      const forestData = generateForestPlacements(idx, frames, this.spline.worldSeed);
+      const roadData = buildRoadSegmentData(idx, frames, this.spline.worldSeed, scenery);
+      const forestData = generateForestPlacements(idx, frames, this.spline.worldSeed, scenery);
 
       const seg = this.pool.acquire();
-      seg.populate(roadData, forestData, localOrigin);
+      seg.populate(roadData, forestData, localOrigin, isMountain);
       this.active.set(idx, seg);
 
       if (this.colliderBridge) {
@@ -265,7 +280,10 @@ export class WorldStreamer {
     let bestIdx = this.currentSegmentIndex;
     let bestDistSq = Infinity;
 
-    for (let delta = -2; delta <= 3; delta += 1) {
+    const isMountain = this.spline.getScenery() === 'mountain_pass';
+    const minDelta = isMountain ? -1 : -2;
+    const maxDelta = isMountain ? 2 : 3;
+    for (let delta = minDelta; delta <= maxDelta; delta += 1) {
       const idx = this.currentSegmentIndex + delta;
       const startAnchor = this.spline.getSegmentAnchor(idx);
       const endAnchor = this.spline.getSegmentAnchor(idx + 1);
@@ -276,8 +294,9 @@ export class WorldStreamer {
       };
       const midLocal = this.rebaser.toLocal(midLogical);
       const dx = localPlayerPos.x - midLocal.x;
+      const dy = localPlayerPos.y - midLocal.y;
       const dz = localPlayerPos.z - midLocal.z;
-      const d2 = dx * dx + dz * dz;
+      const d2 = isMountain ? dx * dx + dz * dz + dy * dy * 4 : dx * dx + dz * dz;
       if (d2 < bestDistSq) {
         bestDistSq = d2;
         bestIdx = idx;

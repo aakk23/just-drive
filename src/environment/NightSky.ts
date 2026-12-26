@@ -4,6 +4,7 @@ import type { Vec3 } from '../world/types.ts';
 
 /** Unified moon direction so sky glow, moon disc, and DirectionalLight moonKey match 1:1. */
 export const MOON_DIR = new THREE.Vector3(0.20, 0.30, -0.93).normalize();
+export const MOUNTAIN_MOON_DIR = new THREE.Vector3(-0.26, 0.25, -0.93).normalize();
 const MOON_DISTANCE = 320;
 
 const SKY_VERTEX_SHADER = /* glsl */ `
@@ -251,6 +252,7 @@ export class NightSky {
   private readonly milkyWayTexture: THREE.CanvasTexture;
   private readonly cloudTexture: THREE.CanvasTexture;
   private readonly geometries: THREE.BufferGeometry[] = [];
+  private readonly moonDir = MOON_DIR.clone();
   private elapsedSec = 0;
 
   constructor(isMobileViewport: boolean) {
@@ -337,13 +339,18 @@ export class NightSky {
     scene.add(this.skyDome, this.starPoints, this.moonHalo, this.moonMesh);
   }
 
+  setMoonDir(dir: THREE.Vector3): void {
+    this.moonDir.copy(dir).normalize();
+    this.skyMat.uniforms.uMoonDir!.value.copy(this.moonDir);
+  }
+
   followPosition(x: number, y: number, z: number): void {
     this.skyDome.position.set(x, y * 0.25, z);
     this.starPoints.position.set(x, y * 0.25, z);
 
-    const mx = x + MOON_DIR.x * MOON_DISTANCE;
-    const my = y + MOON_DIR.y * MOON_DISTANCE;
-    const mz = z + MOON_DIR.z * MOON_DISTANCE;
+    const mx = x + this.moonDir.x * MOON_DISTANCE;
+    const my = y + this.moonDir.y * MOON_DISTANCE;
+    const mz = z + this.moonDir.z * MOON_DISTANCE;
     this.moonMesh.position.set(mx, my, mz);
     this.moonMesh.lookAt(x, y + 2, z);
     this.moonHalo.position.set(mx, my, mz - 1.5);

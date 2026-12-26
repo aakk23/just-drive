@@ -30,6 +30,7 @@ export function App() {
       setCameraMode,
       setHeadlightsOn,
       setWeatherMode,
+      setScenery,
       setGraphicsPreset,
       setTiltState,
     } = useGameStore.getState();
@@ -45,6 +46,7 @@ export function App() {
       onCameraModeChange: (mode) => setCameraMode(mode),
       onHeadlightsChange: (on) => setHeadlightsOn(on),
       onWeatherModeChange: (mode) => setWeatherMode(mode),
+      onSceneryChange: (scenery) => setScenery(scenery),
       onGraphicsPresetChange: (preset) => setGraphicsPreset(preset),
       onTiltChange: (enabled, msg) => setTiltState(enabled, msg),
     });

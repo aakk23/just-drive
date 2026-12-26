@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import type { RendererStatus } from '../diagnostics/types.ts';
 import type { CameraMode } from '../engine/CameraManager.ts';
 import type { WeatherMode } from '../weather/WeatherManager.ts';
+import type { SceneryId } from '../world/types.ts';
 import {
   loadUserSettings,
   saveUserSettings,
@@ -25,6 +26,7 @@ interface GameUiState {
   cameraMode: CameraMode;
   headlightsOn: boolean;
   weatherMode: WeatherMode;
+  scenery: SceneryId;
   graphicsPreset: GraphicsPresetId;
   tiltSteeringEnabled: boolean;
   tiltMessage: string | null;
@@ -40,6 +42,7 @@ interface GameUiState {
   setCameraMode: (mode: CameraMode) => void;
   setHeadlightsOn: (on: boolean) => void;
   setWeatherMode: (mode: WeatherMode) => void;
+  setScenery: (scenery: SceneryId) => void;
   setGraphicsPreset: (preset: GraphicsPresetId) => void;
   setTiltState: (enabled: boolean, message: string | null) => void;
   incrementDriveCount: () => void;
@@ -61,6 +64,7 @@ export const useGameStore = create<GameUiState>((set) => ({
   cameraMode: 'chase',
   headlightsOn: true,
   weatherMode: 'dynamic',
+  scenery: initialSettings.scenery,
   graphicsPreset: initialSettings.graphicsPreset,
   tiltSteeringEnabled: false, // Must be explicitly re-enabled after permission check on iOS
   tiltMessage: null,
@@ -87,14 +91,31 @@ export const useGameStore = create<GameUiState>((set) => ({
   setCameraMode: (cameraMode) => set({ cameraMode }),
   setHeadlightsOn: (headlightsOn) => set({ headlightsOn }),
   setWeatherMode: (weatherMode) => set({ weatherMode }),
+  setScenery: (scenery) =>
+    set((state) => {
+      saveUserSettings({
+        graphicsPreset: state.graphicsPreset,
+        tiltSteeringEnabled: state.tiltSteeringEnabled,
+        scenery,
+      });
+      return { scenery };
+    }),
   setGraphicsPreset: (graphicsPreset) =>
     set((state) => {
-      saveUserSettings({ graphicsPreset, tiltSteeringEnabled: state.tiltSteeringEnabled });
+      saveUserSettings({
+        graphicsPreset,
+        tiltSteeringEnabled: state.tiltSteeringEnabled,
+        scenery: state.scenery,
+      });
       return { graphicsPreset };
     }),
   setTiltState: (tiltSteeringEnabled, tiltMessage) =>
     set((state) => {
-      saveUserSettings({ graphicsPreset: state.graphicsPreset, tiltSteeringEnabled });
+      saveUserSettings({
+        graphicsPreset: state.graphicsPreset,
+        tiltSteeringEnabled,
+        scenery: state.scenery,
+      });
       return { tiltSteeringEnabled, tiltMessage };
     }),
   incrementDriveCount: () =>

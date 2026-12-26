@@ -46,6 +46,15 @@ export interface SegmentAnchorState {
   grade: number;
 }
 
+export type SceneryId = 'forest' | 'mountain_pass';
+
+export const DEFAULT_SCENERY: SceneryId = 'forest';
+
+export const SCENERY_OPTIONS: ReadonlyArray<{ id: SceneryId; label: string }> = [
+  { id: 'forest', label: 'Forest' },
+  { id: 'mountain_pass', label: 'Mountain Pass' },
+];
+
 export const SEGMENT_LENGTH_M = 200;
 export const SEGMENTS_AHEAD = 5;
 export const SEGMENTS_BEHIND = 2;

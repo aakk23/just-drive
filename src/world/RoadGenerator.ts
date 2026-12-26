@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import {
+  DEFAULT_SCENERY,
   LANE_WIDTH_M,
   ROAD_WIDTH_M,
   SHOULDER_WIDTH_M,
   TERRAIN_FLANK_WIDTH_M,
   type RoadFrame,
+  type SceneryId,
 } from './types.ts';
 
 export interface RoadSegmentBuildData {
@@ -24,10 +26,58 @@ export interface RoadSegmentBuildData {
   guardrailReflectorMatrices: THREE.Matrix4[];
   delineatorLeftMatrices: THREE.Matrix4[];
   delineatorRightMatrices: THREE.Matrix4[];
+  chevronMatrices: THREE.Matrix4[];
 }
 
 const HALF_ROAD = ROAD_WIDTH_M / 2;
 const HALF_TOTAL = HALF_ROAD + SHOULDER_WIDTH_M;
+
+function clamp01(v: number): number {
+  return Math.max(0, Math.min(1, v));
+}
+
+function smooth01(t: number): number {
+  const c = clamp01(t);
+  return c * c * (3 - 2 * c);
+}
+
+/**
+ * 0 = West city valley drop-off, 1 = East steep rocky mountain cliffside.
+ * Smoothly blends around U-turn hairpin apexes so geometry never pops.
+ */
+export function sampleMountainCliffBlend(frameRightX: number, side: -1 | 1): number {
+  const eastDot = frameRightX * side; // +1 on East (+X) mountain side, -1 on West (-X) city side
+  return smooth01((eastDot + 0.30) / 0.72);
+}
+
+/**
+ * Mountain pass terrain profile perpendicular to the road edge.
+ * - East side (cliffBlend = 1): rises dramatically into stratified granite cliffside (+34 m).
+ * - West side (cliffBlend = 0): drops cleanly away (-46 m) so the glowing night city valley shines below.
+ */
+export function sampleMountainTerrainOffsetY(
+  lateralDistFromEdge: number,
+  s: number,
+  worldSeed: number,
+  cliffBlend: number,
+): number {
+  const d = Math.max(0, lateralDistFromEdge);
+  if (d < 1.2) {
+    return -0.06;
+  }
+  const t = clamp01((d - 1.2) / (TERRAIN_FLANK_WIDTH_M - 1.2));
+  const seedPhase = (worldSeed & 0xffff) * 0.017;
+  const rockNoise =
+    Math.sin(s * 0.023 + d * 0.08 + seedPhase) * 2.8 +
+    Math.cos(s * 0.051 - d * 0.11 + seedPhase * 0.6) * 1.4;
+
+  // Dramatic rocky cliff rising uphill on East (+X)
+  const cliffY = Math.pow(t, 0.88) * 34.0 + smooth01(t / 0.28) * rockNoise;
+  // Steep plunge down into the glowing city valley on West (-X)
+  const dropY = -Math.pow(t, 0.82) * 44.0 + smooth01(t / 0.4) * (rockNoise * 0.35);
+
+  return dropY + (cliffY - dropY) * cliffBlend;
+}
 
 /**
  * Deterministic terrain height offset perpendicular to the road edge.
@@ -59,13 +109,23 @@ export function sampleTerrainMeshY(
   s: number,
   worldSeed: number,
   side: -1 | 1,
+  scenery: SceneryId = DEFAULT_SCENERY,
+  frameRightX: number = side,
 ): number {
   const sSeed = side === -1 ? s : s + 37;
   const dMid = 18.0;
   const dOut = TERRAIN_FLANK_WIDTH_M;
   const y0 = -0.06;
-  const yMid = sampleTerrainOffsetY(dMid, sSeed, worldSeed);
-  const yOut = sampleTerrainOffsetY(dOut, sSeed, worldSeed);
+  let yMid: number;
+  let yOut: number;
+  if (scenery === 'mountain_pass') {
+    const cliffBlend = sampleMountainCliffBlend(frameRightX, side);
+    yMid = sampleMountainTerrainOffsetY(dMid, sSeed, worldSeed, cliffBlend);
+    yOut = sampleMountainTerrainOffsetY(dOut, sSeed, worldSeed, cliffBlend);
+  } else {
+    yMid = sampleTerrainOffsetY(dMid, sSeed, worldSeed);
+    yOut = sampleTerrainOffsetY(dOut, sSeed, worldSeed);
+  }
   if (distFromEdge <= dMid) {
     const t = Math.max(0, Math.min(1, (distFromEdge + 0.2) / (dMid + 0.2)));
     return y0 + (yMid - y0) * t;
@@ -82,6 +142,7 @@ export function buildRoadSegmentData(
   segmentIndex: number,
   frames: RoadFrame[],
   worldSeed: number,
+  scenery: SceneryId = DEFAULT_SCENERY,
 ): RoadSegmentBuildData {
   const origin = frames[0]!.position;
   const segOriginVec = new THREE.Vector3(origin.x, origin.y, origin.z);
@@ -97,7 +158,11 @@ export function buildRoadSegmentData(
 
   const terrainPos: number[] = [];
   const terrainNorm: number[] = [];
+  const terrainCol: number[] = [];
+  const terrainUv: number[] = [];
   const terrainIdx: number[] = [];
+
+  const isMountain = scenery === 'mountain_pass';
 
   const colliderPos: number[] = [];
   const colliderIdx: number[] = [];
@@ -121,6 +186,7 @@ export function buildRoadSegmentData(
   const guardrailReflectorMatrices: THREE.Matrix4[] = [];
   const delineatorLeftMatrices: THREE.Matrix4[] = [];
   const delineatorRightMatrices: THREE.Matrix4[] = [];
+  const chevronMatrices: THREE.Matrix4[] = [];
 
   const pushQuad = (
     posArr: number[],
@@ -166,11 +232,24 @@ export function buildRoadSegmentData(
     asphaltUv.push(0, vCoord, 1, vCoord);
 
     // Physics collider: smooth inner road/shoulder apron PLUS full soil/terrain flanks out to ±67 m
-    // so driving off-road rides solidly on top of the undulating soil instead of falling through.
-    const yMidL = sampleTerrainOffsetY(flankMid - HALF_TOTAL, f.s, worldSeed);
-    const yOutL = sampleTerrainOffsetY(flankOuter - HALF_TOTAL, f.s, worldSeed);
-    const yMidR = sampleTerrainOffsetY(flankMid - HALF_TOTAL, f.s + 37, worldSeed);
-    const yOutR = sampleTerrainOffsetY(flankOuter - HALF_TOTAL, f.s + 37, worldSeed);
+    // so driving off-road rides solidly on top of the terrain instead of falling through.
+    let yMidL: number;
+    let yOutL: number;
+    let yMidR: number;
+    let yOutR: number;
+    const cliffL = isMountain ? sampleMountainCliffBlend(f.right.x, -1) : 0;
+    const cliffR = isMountain ? sampleMountainCliffBlend(f.right.x, 1) : 0;
+    if (isMountain) {
+      yMidL = sampleMountainTerrainOffsetY(flankMid - HALF_TOTAL, f.s, worldSeed, cliffL);
+      yOutL = sampleMountainTerrainOffsetY(flankOuter - HALF_TOTAL, f.s, worldSeed, cliffL);
+      yMidR = sampleMountainTerrainOffsetY(flankMid - HALF_TOTAL, f.s + 37, worldSeed, cliffR);
+      yOutR = sampleMountainTerrainOffsetY(flankOuter - HALF_TOTAL, f.s + 37, worldSeed, cliffR);
+    } else {
+      yMidL = sampleTerrainOffsetY(flankMid - HALF_TOTAL, f.s, worldSeed);
+      yOutL = sampleTerrainOffsetY(flankOuter - HALF_TOTAL, f.s, worldSeed);
+      yMidR = sampleTerrainOffsetY(flankMid - HALF_TOTAL, f.s + 37, worldSeed);
+      yOutR = sampleTerrainOffsetY(flankOuter - HALF_TOTAL, f.s + 37, worldSeed);
+    }
 
     const cOutL = tmp.copy(cVec).addScaledVector(rVec, -flankOuter).addScaledVector(uVec, yOutL).clone();
     const cMidL = tmp.copy(cVec).addScaledVector(rVec, -flankMid).addScaledVector(uVec, yMidL).clone();
@@ -218,8 +297,33 @@ export function buildRoadSegmentData(
       tR1.x, tR1.y, tR1.z,
       tR2.x, tR2.y, tR2.z,
     );
+    const tv = f.s / 28;
+    terrainUv.push(0, tv, 0.45, tv, 1, tv, 1, tv, 0.45, tv, 0, tv);
     for (let k = 0; k < 6; k += 1) {
       terrainNorm.push(uVec.x, uVec.y, uVec.z);
+    }
+
+    if (isMountain) {
+      // Rich dark wet granite/basalt rock strata catching cool moonlight cleanly (visible texture, not pitch-black!).
+      const strataL = 0.78 + Math.sin(f.s * 0.11 + yMidL * 0.35) * 0.20;
+      const strataR = 0.78 + Math.sin(f.s * 0.11 + yMidR * 0.35) * 0.20;
+      const pushRockCol = (cliff: number, distT: number, strata: number) => {
+        const r = (0.14 + cliff * 0.22 + distT * 0.10) * strata;
+        const g = (0.16 + cliff * 0.25 + distT * 0.12) * strata;
+        const b = (0.21 + cliff * 0.31 + distT * 0.16) * strata;
+        terrainCol.push(r, g, b);
+      };
+      pushRockCol(cliffL, 1.0, strataL);
+      pushRockCol(cliffL, 0.52, strataL * 0.94);
+      pushRockCol(cliffL * 0.6, 0.1, 0.88);
+      pushRockCol(cliffR * 0.6, 0.1, 0.88);
+      pushRockCol(cliffR, 0.52, strataR * 0.94);
+      pushRockCol(cliffR, 1.0, strataR);
+    } else {
+      // Forest uses un-tinted material color directly.
+      for (let k = 0; k < 6; k += 1) {
+        terrainCol.push(1, 1, 1);
+      }
     }
 
     if (i < frames.length - 1) {
@@ -375,6 +479,20 @@ export function buildRoadSegmentData(
         dummy.updateMatrix();
         delineatorRightMatrices.push(dummy.matrix.clone());
       }
+
+      // High-visibility amber hairpin chevron signs along the outer edge of sharp mountain curves.
+      if (isMountain && Math.abs(f.curvature) > 0.0085 && i % 7 === 0) {
+        const outerSide = f.curvature < 0 ? -1 : 1; // right turn (<0) -> outer edge is left (-1)
+        const arrowDir = f.curvature < 0 ? 1 : -1;
+        dummy.position
+          .copy(cVec)
+          .addScaledVector(rVec, outerSide * (HALF_ROAD + 1.85))
+          .addScaledVector(uVec, 1.32);
+        dummy.rotation.set(0, f.yaw, 0);
+        dummy.scale.set(arrowDir, 1, 1);
+        dummy.updateMatrix();
+        chevronMatrices.push(dummy.matrix.clone());
+      }
     }
   }
 
@@ -392,6 +510,8 @@ export function buildRoadSegmentData(
   const terrainGeometry = new THREE.BufferGeometry();
   terrainGeometry.setAttribute('position', new THREE.Float32BufferAttribute(terrainPos, 3));
   terrainGeometry.setAttribute('normal', new THREE.Float32BufferAttribute(terrainNorm, 3));
+  terrainGeometry.setAttribute('color', new THREE.Float32BufferAttribute(terrainCol, 3));
+  terrainGeometry.setAttribute('uv', new THREE.Float32BufferAttribute(terrainUv, 2));
   terrainGeometry.setIndex(terrainIdx);
   terrainGeometry.computeVertexNormals();
 
@@ -430,5 +550,6 @@ export function buildRoadSegmentData(
     guardrailReflectorMatrices,
     delineatorLeftMatrices,
     delineatorRightMatrices,
+    chevronMatrices,
   };
 }

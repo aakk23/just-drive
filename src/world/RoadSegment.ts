@@ -7,6 +7,7 @@ export interface SharedRoadAssets {
   asphaltMat: THREE.MeshStandardMaterial;
   shoulderMat: THREE.MeshLambertMaterial;
   terrainMat: THREE.MeshLambertMaterial;
+  mountainTerrainMat: THREE.MeshLambertMaterial;
   edgeLineMat: THREE.MeshLambertMaterial;
   centerDashMat: THREE.MeshLambertMaterial;
   guardrailMat: THREE.MeshStandardMaterial;
@@ -17,6 +18,8 @@ export interface SharedRoadAssets {
   delineatorGeo: THREE.BoxGeometry;
   delineatorLeftMat: THREE.MeshLambertMaterial;
   delineatorRightMat: THREE.MeshLambertMaterial;
+  chevronGeo: THREE.PlaneGeometry;
+  chevronMat: THREE.MeshBasicMaterial;
   dispose(): void;
 }
 
@@ -74,6 +77,7 @@ export class RoadSegment {
     roadData: RoadSegmentBuildData,
     forestData: ForestPlacementData,
     localOrigin: { x: number; y: number; z: number },
+    isMountain = false,
   ): void {
     this.clear();
     this.segmentIndex = roadData.segmentIndex;
@@ -82,6 +86,9 @@ export class RoadSegment {
 
     this.asphaltMesh.geometry = this.trackGeo(roadData.asphaltGeometry);
     this.shoulderMesh.geometry = this.trackGeo(roadData.shoulderGeometry);
+    this.terrainMesh.material = isMountain
+      ? this.roadAssets.mountainTerrainMat
+      : this.roadAssets.terrainMat;
     this.terrainMesh.geometry = this.trackGeo(roadData.terrainGeometry);
     this.edgeLineMesh.geometry = this.trackGeo(roadData.edgeLineGeometry);
     this.centerDashMesh.geometry = this.trackGeo(roadData.centerDashGeometry);
@@ -113,6 +120,11 @@ export class RoadSegment {
       this.roadAssets.delineatorGeo,
       this.roadAssets.delineatorRightMat,
       roadData.delineatorRightMatrices,
+    );
+    this.addInstanced(
+      this.roadAssets.chevronGeo,
+      this.roadAssets.chevronMat,
+      roadData.chevronMatrices,
     );
 
     this.addInstanced(

@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import { createSeededRandom, hashSegmentSeed } from '../world/RoadSpline.ts';
-import { sampleTerrainMeshY } from '../world/RoadGenerator.ts';
+import { sampleMountainCliffBlend, sampleTerrainMeshY } from '../world/RoadGenerator.ts';
 import {
+  DEFAULT_SCENERY,
   ROAD_WIDTH_M,
   SHOULDER_WIDTH_M,
   TERRAIN_FLANK_WIDTH_M,
   type RoadFrame,
+  type SceneryId,
 } from '../world/types.ts';
 
 export interface ForestPlacementData {
@@ -42,9 +44,11 @@ export function generateForestPlacements(
   segmentIndex: number,
   frames: RoadFrame[],
   worldSeed: number,
+  scenery: SceneryId = DEFAULT_SCENERY,
 ): ForestPlacementData {
   const rand = createSeededRandom(hashSegmentSeed(worldSeed ^ 0x5f3759df, segmentIndex));
   const origin = frames[0]!.position;
+  const isMountain = scenery === 'mountain_pass';
 
   const pineAMatrices: THREE.Matrix4[] = [];
   const pineAColors: THREE.Color[] = [];
@@ -70,28 +74,34 @@ export function generateForestPlacements(
     const lz = f.position.z - origin.z;
 
     for (const side of [-1, 1] as const) {
+      const cliffBlend = isMountain ? sampleMountainCliffBlend(f.right.x, side) : 1;
+      // Keep the glowing Night City Valley overlook 100% open & unobstructed on mountain pass!
+      if (isMountain && cliffBlend < 0.56) {
+        continue;
+      }
+
       const isClearing = side === -1 ? clearingLeft : clearingRight;
-      const candidates = isClearing ? 1 : 3;
+      const candidates = isMountain ? 1 : isClearing ? 1 : 3;
 
       for (let c = 0; c < candidates; c += 1) {
-        if (rand() < (isClearing ? 0.55 : 0.16)) {
+        if (rand() < (isMountain ? 0.52 : isClearing ? 0.55 : 0.16)) {
           continue;
         }
 
-        const baseMin = c === 0 ? MIN_CLEARANCE_FROM_EDGE_M : c === 1 ? 13.0 : 27.0;
-        const baseMax = c === 0 ? 12.5 : c === 1 ? 26.5 : maxFlankOffset;
+        const baseMin = isMountain ? 7.5 : c === 0 ? MIN_CLEARANCE_FROM_EDGE_M : c === 1 ? 13.0 : 27.0;
+        const baseMax = isMountain ? 38.0 : c === 0 ? 12.5 : c === 1 ? 26.5 : maxFlankOffset;
         const distFromEdge = baseMin + rand() * (baseMax - baseMin);
         const lateralOffset = side * (HALF_TOTAL + distFromEdge);
 
         // Snap exactly to the rendered terrain chord height + embed roots firmly into slopes.
-        const groundY = sampleTerrainMeshY(distFromEdge, f.s, worldSeed, side);
+        const groundY = sampleTerrainMeshY(distFromEdge, f.s, worldSeed, side, scenery, f.right.x);
 
         const px = lx + f.right.x * lateralOffset;
-        const py = ly + groundY - 0.55;
+        const py = ly + groundY - (isMountain ? 0.85 : 0.55);
         const pz = lz + f.right.z * lateralOffset;
 
-        const scaleH = 0.72 + rand() * 0.96 + (c === 2 ? 0.22 : 0);
-        const scaleW = 0.74 + rand() * 0.58;
+        const scaleH = isMountain ? 0.56 + rand() * 0.52 : 0.72 + rand() * 0.96 + (c === 2 ? 0.22 : 0);
+        const scaleW = isMountain ? 0.62 + rand() * 0.36 : 0.74 + rand() * 0.58;
         dummy.position.set(px, py, pz);
         dummy.rotation.set(
           (rand() - 0.5) * 0.08,
@@ -121,10 +131,10 @@ export function generateForestPlacements(
         }
       }
 
-      if (rand() < 0.58) {
+      if (!isMountain && rand() < 0.58) {
         const bushDist = 1.6 + rand() * 9.0;
         const lat = side * (HALF_TOTAL + bushDist);
-        const gy = sampleTerrainMeshY(bushDist, f.s, worldSeed, side);
+        const gy = sampleTerrainMeshY(bushDist, f.s, worldSeed, side, scenery, f.right.x);
         dummy.position.set(
           lx + f.right.x * lat,
           ly + gy - 0.24,
@@ -137,18 +147,18 @@ export function generateForestPlacements(
         bushMatrices.push(dummy.matrix.clone());
       }
 
-      if (i % 6 === 0 && rand() < 0.40) {
-        const rockDist = 3.0 + rand() * 8.5;
+      if (i % (isMountain ? 5 : 6) === 0 && rand() < (isMountain ? 0.45 : 0.40)) {
+        const rockDist = isMountain ? 2.6 + rand() * 12.0 : 3.0 + rand() * 8.5;
         const lat = side * (HALF_TOTAL + rockDist);
-        const gy = sampleTerrainMeshY(rockDist, f.s, worldSeed, side);
+        const gy = sampleTerrainMeshY(rockDist, f.s, worldSeed, side, scenery, f.right.x);
         dummy.position.set(
           lx + f.right.x * lat,
-          ly + gy - 0.34,
+          ly + gy - (isMountain ? 0.62 : 0.34),
           lz + f.right.z * lat,
         );
-        dummy.rotation.set(rand() * 0.35, rand() * Math.PI * 2, rand() * 0.35);
-        const rs = 0.88 + rand() * 1.4;
-        dummy.scale.set(rs * (1.0 + rand() * 0.45), rs * 0.8, rs);
+        dummy.rotation.set(rand() * 0.25, rand() * Math.PI * 2, rand() * 0.25);
+        const rs = isMountain ? 0.72 + rand() * 0.65 : 0.88 + rand() * 1.4;
+        dummy.scale.set(rs * (1.0 + rand() * 0.35), rs * (isMountain ? 0.62 : 0.8), rs);
         dummy.updateMatrix();
         rockMatrices.push(dummy.matrix.clone());
       }

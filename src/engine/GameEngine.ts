@@ -8,6 +8,7 @@ import { PhysicsWorld } from '../physics/PhysicsWorld.ts';
 import { DEFAULT_VEHICLE_CONFIG } from '../vehicle/VehicleConfig.ts';
 import { VehicleDynamics, type VehicleTelemetry } from '../vehicle/VehicleDynamics.ts';
 import { WeatherManager, type WeatherMode } from '../weather/WeatherManager.ts';
+import { DEFAULT_WORLD_SEED, SCENERY_OPTIONS, type SceneryId } from '../world/types.ts';
 import {
   GRAPHICS_PRESETS,
   getNextGraphicsPreset,
@@ -30,6 +31,7 @@ export interface EngineUiCallbacks {
   onCameraModeChange: (mode: CameraMode) => void;
   onHeadlightsChange: (on: boolean) => void;
   onWeatherModeChange: (mode: WeatherMode) => void;
+  onSceneryChange: (scenery: SceneryId) => void;
   onGraphicsPresetChange: (preset: GraphicsPresetId) => void;
   onTiltChange: (enabled: boolean, message: string | null) => void;
 }
@@ -60,7 +62,8 @@ export class GameEngine {
 
   constructor(canvas: HTMLCanvasElement, uiCallbacks: EngineUiCallbacks) {
     this.uiCallbacks = uiCallbacks;
-    this.graphicsPreset = loadUserSettings().graphicsPreset;
+    const initialSettings = loadUserSettings();
+    this.graphicsPreset = initialSettings.graphicsPreset;
 
     this.renderer = new Renderer(canvas, this.diagnostics.renderer, {
       onContextLost: () => this.handleContextLost(),
@@ -72,7 +75,7 @@ export class GameEngine {
       },
     });
 
-    this.sceneManager = new SceneManager();
+    this.sceneManager = new SceneManager(DEFAULT_WORLD_SEED, initialSettings.scenery);
     this.cameraManager = new CameraManager(this.renderer.getAspect());
 
     this.inputManager = new InputManager({
@@ -194,6 +197,28 @@ export class GameEngine {
     const mode = this.weatherManager.cycleMode();
     this.audio.playUiClick();
     this.uiCallbacks.onWeatherModeChange(mode);
+    this.updateWorldDiagnostics();
+  }
+
+  /** Scenery switching is locked to the Start Menu so the road spline never swaps mid-drive. */
+  cycleScenery(): void {
+    if (this.started) {
+      return;
+    }
+    const cur = this.sceneManager.getScenery();
+    const idx = SCENERY_OPTIONS.findIndex((o) => o.id === cur);
+    const next = SCENERY_OPTIONS[(idx + 1) % SCENERY_OPTIONS.length]!.id;
+    this.setScenery(next);
+  }
+
+  setScenery(scenery: SceneryId): void {
+    if (this.started || this.sceneManager.getScenery() === scenery) {
+      return;
+    }
+    this.sceneManager.setScenery(scenery);
+    this.resetVehicle();
+    this.audio.playUiClick();
+    this.uiCallbacks.onSceneryChange(scenery);
     this.updateWorldDiagnostics();
   }
 

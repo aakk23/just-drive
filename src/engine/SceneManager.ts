@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { MOON_DIR, NightSky } from '../environment/NightSky.ts';
+import { CityValley } from '../environment/CityValley.ts';
+import { MOON_DIR, MOUNTAIN_MOON_DIR, NightSky } from '../environment/NightSky.ts';
 import {
   createAsphaltTextures,
   createMoonlitEnvTexture,
@@ -15,7 +16,12 @@ import type { WeatherState } from '../weather/WeatherManager.ts';
 import { WindshieldEffects } from '../weather/WindshieldEffects.ts';
 import type { SharedRoadAssets } from '../world/RoadSegment.ts';
 import { WorldStreamer } from '../world/WorldStreamer.ts';
-import { DEFAULT_WORLD_SEED, type Vec3 } from '../world/types.ts';
+import {
+  DEFAULT_SCENERY,
+  DEFAULT_WORLD_SEED,
+  type SceneryId,
+  type Vec3,
+} from '../world/types.ts';
 import type { GraphicsPresetConfig } from '../state/graphicsSettings.ts';
 
 /**
@@ -40,10 +46,15 @@ export class SceneManager {
   private readonly asphaltTextures: AsphaltTextureSet;
   private readonly shoulderTexture: THREE.CanvasTexture;
   private readonly mistTexture: THREE.CanvasTexture;
+  private readonly chevronTexture: THREE.CanvasTexture;
+  private readonly rockCliffTexture: THREE.CanvasTexture;
   private envTexture: THREE.Texture | null = null;
   private pixelRatio = 1;
+  private scenery: SceneryId;
+  private activeMoonDir = MOON_DIR.clone();
 
   private readonly nightSky: NightSky;
+  private readonly cityValley: CityValley;
   private readonly moonKey: THREE.DirectionalLight;
   private readonly mirrorRT: THREE.WebGLRenderTarget;
   private readonly mirrorCamera: THREE.PerspectiveCamera;
@@ -57,7 +68,8 @@ export class SceneManager {
   private readonly localGeometries: THREE.BufferGeometry[] = [];
   private readonly localMaterials: THREE.Material[] = [];
 
-  constructor(worldSeed: number = DEFAULT_WORLD_SEED) {
+  constructor(worldSeed: number = DEFAULT_WORLD_SEED, scenery: SceneryId = DEFAULT_SCENERY) {
+    this.scenery = scenery;
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#060c18');
     // Cool bluish-slate moonlit mist matching night forest atmosphere
@@ -91,6 +103,8 @@ export class SceneManager {
     this.asphaltTextures = createAsphaltTextures();
     this.shoulderTexture = createShoulderTexture();
     this.mistTexture = this.createHorizontalMistBandTexture();
+    this.chevronTexture = this.createChevronSignTexture();
+    this.rockCliffTexture = this.createRockCliffTexture();
 
     this.roadAssets = this.createSharedRoadAssets();
     this.forestAssets = createSharedForestAssets(MOON_DIR);
@@ -100,12 +114,22 @@ export class SceneManager {
       this.roadAssets,
       this.forestAssets,
       worldSeed,
+      scenery,
     );
     this.worldStreamer.initInitialWindow();
 
     // --- Procedural Night Sky Dome, Detailed Moon + Halo, and Twinkling Starfield ---
     this.nightSky = new NightSky(isMobileViewport);
+    if (scenery === 'mountain_pass') {
+      this.activeMoonDir.copy(MOUNTAIN_MOON_DIR);
+      this.nightSky.setMoonDir(this.activeMoonDir);
+    }
     this.nightSky.addToScene(this.scene);
+
+    // --- Panoramic Night City Valley Overlook (Mountain Pass scenery only) ---
+    this.cityValley = new CityValley();
+    this.cityValley.setVisible(scenery === 'mountain_pass');
+    this.scene.add(this.cityValley.group);
 
     // --- 360° Dense Distant Pine Treeline + Two Layered Alpine Mountain Ranges ---
     // Closes visible empty vertical gaps between roadside tree trunks in every direction!
@@ -188,6 +212,13 @@ export class SceneManager {
     this.localGeometries.push(mistGeo);
     this.localMaterials.push(mistMat);
 
+    if (scenery === 'mountain_pass') {
+      this.treelineRing.visible = false;
+      this.ridgeRingNear.visible = false;
+      this.ridgeRingFar.visible = false;
+      this.mistRing.visible = false;
+    }
+
     // --- Sculpted Touring Sedan + Cockpit + Lights ---
     this.vehicleVisuals = new VehicleVisuals();
     this.vehicleVisuals.setCameraMode('chase');
@@ -220,9 +251,33 @@ export class SceneManager {
     this.scene.add(this.trafficManager.group);
   }
 
+  getScenery(): SceneryId {
+    return this.scenery;
+  }
+
+  setScenery(scenery: SceneryId): void {
+    this.scenery = scenery;
+    const isMountain = scenery === 'mountain_pass';
+    this.activeMoonDir.copy(isMountain ? MOUNTAIN_MOON_DIR : MOON_DIR);
+    this.nightSky.setMoonDir(this.activeMoonDir);
+    this.treelineRing.visible = !isMountain;
+    this.ridgeRingNear.visible = !isMountain;
+    this.ridgeRingFar.visible = !isMountain;
+    this.mistRing.visible = !isMountain;
+    this.cityValley.setVisible(isMountain);
+    this.worldStreamer.setScenery(scenery);
+    this.trafficManager.reset();
+    if (isMountain) {
+      const sp = this.worldStreamer.getSpawnPoint();
+      this.cityValley.update(sp.position, sp.position, 0);
+    }
+  }
+
   applyWeather(weather: WeatherState, dt: number, telemetry: VehicleTelemetry | null, isCockpit: boolean): void {
     if (this.scene.fog instanceof THREE.FogExp2) {
-      this.scene.fog.density = weather.fogDensity;
+      // Mountain Pass uses clearer crisp high-altitude air so the distant glowing city shines vividly!
+      this.scene.fog.density =
+        this.scenery === 'mountain_pass' ? weather.fogDensity * 0.34 : weather.fogDensity;
     }
 
     // Smooth wet-road PBR reaction: darker damp albedo, glossier tire-track sheen, stronger moonlight/headlight bounce
@@ -252,6 +307,21 @@ export class SceneManager {
     }
 
     const pos = this.vehicleVisuals.root.position;
+    if (this.scenery === 'mountain_pass') {
+      const off = this.worldStreamer.rebaser.offset;
+      const logicalPos = telemetry?.position
+        ? {
+            x: telemetry.position.x - off.x,
+            y: telemetry.position.y - off.y,
+            z: telemetry.position.z - off.z,
+          }
+        : {
+            x: pos.x - off.x,
+            y: pos.y - off.y,
+            z: pos.z - off.z,
+          };
+      this.cityValley.update(pos, logicalPos, dt);
+    }
     const heading = telemetry?.headingRad ?? 0;
     const speedMs = telemetry?.forwardSpeedMs ?? 0;
     this.rainSystem.update(dt, weather.rainfall, pos, heading, speedMs);
@@ -301,9 +371,9 @@ export class SceneManager {
     const tz = Math.round((p.z - cosY * 28) / snap) * snap;
     this.moonKey.target.position.set(tx, ty, tz);
     this.moonKey.position.set(
-      tx + MOON_DIR.x * 140,
-      ty + MOON_DIR.y * 140,
-      tz + MOON_DIR.z * 140,
+      tx + this.activeMoonDir.x * 140,
+      ty + this.activeMoonDir.y * 140,
+      tz + this.activeMoonDir.z * 140,
     );
   }
 
@@ -372,6 +442,8 @@ export class SceneManager {
     this.asphaltTextures.normalMap.needsUpdate = true;
     this.shoulderTexture.needsUpdate = true;
     this.mistTexture.needsUpdate = true;
+    this.chevronTexture.needsUpdate = true;
+    this.rockCliffTexture.needsUpdate = true;
     this.nightSky.handleContextRestored();
     if (renderer) {
       this.attachRenderer(renderer);
@@ -383,6 +455,7 @@ export class SceneManager {
     this.roadAssets.asphaltMat.needsUpdate = true;
     this.roadAssets.shoulderMat.needsUpdate = true;
     this.roadAssets.terrainMat.needsUpdate = true;
+    this.roadAssets.mountainTerrainMat.needsUpdate = true;
     this.roadAssets.edgeLineMat.needsUpdate = true;
     this.roadAssets.centerDashMat.needsUpdate = true;
     this.roadAssets.guardrailMat.needsUpdate = true;
@@ -390,6 +463,7 @@ export class SceneManager {
     this.roadAssets.guardrailReflectorMat.needsUpdate = true;
     this.roadAssets.delineatorLeftMat.needsUpdate = true;
     this.roadAssets.delineatorRightMat.needsUpdate = true;
+    this.roadAssets.chevronMat.needsUpdate = true;
     this.forestAssets.treeMaterial.needsUpdate = true;
     this.forestAssets.bushMaterial.needsUpdate = true;
     this.forestAssets.rockMaterial.needsUpdate = true;
@@ -434,6 +508,9 @@ export class SceneManager {
     this.asphaltTextures.dispose();
     this.shoulderTexture.dispose();
     this.mistTexture.dispose();
+    this.chevronTexture.dispose();
+    this.rockCliffTexture.dispose();
+    this.cityValley.dispose();
     this.nightSky.dispose();
     this.mirrorRT.dispose();
     this.envTexture?.dispose();
@@ -467,6 +544,11 @@ export class SceneManager {
     });
     const terrainMat = new THREE.MeshLambertMaterial({
       color: '#0c1520',
+    });
+    const mountainTerrainMat = new THREE.MeshLambertMaterial({
+      color: '#dce4ef',
+      map: this.rockCliffTexture,
+      vertexColors: true,
     });
     const edgeLineMat = new THREE.MeshLambertMaterial({
       color: '#dce6f5',
@@ -502,11 +584,17 @@ export class SceneManager {
       emissive: '#ffaa3b',
       emissiveIntensity: 0.85,
     });
+    const chevronGeo = new THREE.PlaneGeometry(1.15, 0.92);
+    const chevronMat = new THREE.MeshBasicMaterial({
+      map: this.chevronTexture,
+      side: THREE.DoubleSide,
+    });
 
     return {
       asphaltMat,
       shoulderMat,
       terrainMat,
+      mountainTerrainMat,
       edgeLineMat,
       centerDashMat,
       guardrailMat,
@@ -517,10 +605,13 @@ export class SceneManager {
       delineatorGeo,
       delineatorLeftMat,
       delineatorRightMat,
+      chevronGeo,
+      chevronMat,
       dispose() {
         asphaltMat.dispose();
         shoulderMat.dispose();
         terrainMat.dispose();
+        mountainTerrainMat.dispose();
         edgeLineMat.dispose();
         centerDashMat.dispose();
         guardrailMat.dispose();
@@ -531,8 +622,38 @@ export class SceneManager {
         delineatorGeo.dispose();
         delineatorLeftMat.dispose();
         delineatorRightMat.dispose();
+        chevronGeo.dispose();
+        chevronMat.dispose();
       },
     };
+  }
+
+  private createChevronSignTexture(): THREE.CanvasTexture {
+    const w = 128;
+    const h = 104;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#11151d';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#ffaa28';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(3, 3, w - 6, h - 6);
+    // Bold reflective amber chevron arrow pointing right (+X); mirrored for left hairpins.
+    ctx.fillStyle = '#ffbf3c';
+    ctx.beginPath();
+    ctx.moveTo(28, 12);
+    ctx.lineTo(66, 12);
+    ctx.lineTo(106, h / 2);
+    ctx.lineTo(66, h - 12);
+    ctx.lineTo(28, h - 12);
+    ctx.lineTo(68, h / 2);
+    ctx.closePath();
+    ctx.fill();
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
   }
 
   private createHorizontalMistBandTexture(): THREE.CanvasTexture {
@@ -552,6 +673,51 @@ export class SceneManager {
     ctx.fillRect(0, 0, w, h);
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  private createRockCliffTexture(): THREE.CanvasTexture {
+    const size = 512;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
+    let seed = 773311;
+    const rand = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+
+    // High-value neutral granite grain so vertex colors + moonlight control final cliff brightness cleanly.
+    ctx.fillStyle = '#aeb8c6';
+    ctx.fillRect(0, 0, size, size);
+
+    // Horizontal stratified rock bands & ledges
+    for (let y = 0; y < size; y += 6) {
+      const h = 4 + Math.floor(rand() * 14);
+      const lum = Math.floor(148 + rand() * 82);
+      ctx.fillStyle = `rgba(${lum - 6}, ${lum}, ${lum + 10}, ${(0.28 + rand() * 0.28).toFixed(2)})`;
+      ctx.fillRect(0, y, size, h);
+    }
+
+    // Angular fracture crevices & shadowed rock facets
+    for (let i = 0; i < 520; i += 1) {
+      const x = rand() * size;
+      const y = rand() * size;
+      const w = 14 + rand() * 58;
+      const h = 4 + rand() * 18;
+      const dark = rand() < 0.56;
+      ctx.fillStyle = dark ? 'rgba(52, 62, 78, 0.42)' : 'rgba(224, 232, 244, 0.24)';
+      ctx.fillRect(x, y, w, h);
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(4, 14);
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
     return tex;
   }
 

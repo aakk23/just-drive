@@ -1,3 +1,5 @@
+import { DEFAULT_SCENERY, type SceneryId } from '../world/types.ts';
+
 export type GraphicsPresetId = 'high' | 'balanced' | 'low';
 
 export interface GraphicsPresetConfig {
@@ -60,6 +62,7 @@ export const SETTINGS_STORAGE_KEY = 'just-drive:settings:v1';
 export interface UserSettings {
   graphicsPreset: GraphicsPresetId;
   tiltSteeringEnabled: boolean;
+  scenery: SceneryId;
 }
 
 function getDefaultStorage(): StorageLike | null {
@@ -84,6 +87,7 @@ export function loadUserSettings(storage: StorageLike | null = getDefaultStorage
   const fallback: UserSettings = {
     graphicsPreset: getDefaultGraphicsPreset(),
     tiltSteeringEnabled: false,
+    scenery: DEFAULT_SCENERY,
   };
   if (!storage) {
     return fallback;
@@ -98,9 +102,12 @@ export function loadUserSettings(storage: StorageLike | null = getDefaultStorage
       parsed.graphicsPreset === 'low'
         ? parsed.graphicsPreset
         : fallback.graphicsPreset;
+    const scenery: SceneryId =
+      parsed.scenery === 'mountain_pass' ? 'mountain_pass' : 'forest';
     return {
       graphicsPreset: preset,
       tiltSteeringEnabled: Boolean(parsed.tiltSteeringEnabled),
+      scenery,
     };
   } catch {
     return fallback;
