@@ -392,7 +392,7 @@ export function buildRoadSegmentData(
         );
       }
 
-      // Continuous sleek W-beam guardrails along both sides of the forest highway (matches reference!)
+      // Continuous sleek W-beam guardrails along both sides of the highway
       for (const side of [-1, 1] as const) {
         const railOffset = side * (HALF_ROAD + 1.55);
         const railOutNorm = tmp.copy(rVec).multiplyScalar(-side).clone();
@@ -404,6 +404,25 @@ export function buildRoadSegmentData(
           tmp.copy(nextC).addScaledVector(nextR, railOffset).addScaledVector(nextU, 0.78).clone(),
           railOutNorm,
         );
+
+        // On Mountain Pass valley drop-off side, add a solid dark concrete retaining wall / embankment
+        // skirt dropping beneath the road shoulder so guardrails & asphalt never appear floating!
+        if (isMountain) {
+          const edgeCliff = side === -1 ? cliffL : cliffR;
+          if (edgeCliff < 0.72) {
+            const skirtOff = side * HALF_TOTAL;
+            const skirtOutNorm = tmp.copy(rVec).multiplyScalar(side).clone();
+            const wallDepth = -16.0;
+            pushQuad(
+              railPos, railNorm, railIdx,
+              tmp.copy(cVec).addScaledVector(rVec, skirtOff).addScaledVector(uVec, wallDepth).clone(),
+              tmp.copy(nextC).addScaledVector(nextR, skirtOff).addScaledVector(nextU, wallDepth).clone(),
+              tmp.copy(cVec).addScaledVector(rVec, skirtOff).addScaledVector(uVec, 0.05).clone(),
+              tmp.copy(nextC).addScaledVector(nextR, skirtOff).addScaledVector(nextU, 0.05).clone(),
+              skirtOutNorm,
+            );
+          }
+        }
 
         // Solid barrier collider box ribbon (0.45 m thick, y = -0.25..+1.35 m) — prevents tunneling!
         const innerOff = railOffset;

@@ -549,6 +549,7 @@ export class SceneManager {
       color: '#dce4ef',
       map: this.rockCliffTexture,
       vertexColors: true,
+      side: THREE.DoubleSide,
     });
     const edgeLineMat = new THREE.MeshLambertMaterial({
       color: '#dce6f5',

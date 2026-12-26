@@ -240,11 +240,11 @@ export class PhysicsWorld implements VehiclePhysicsAdapter, WorldColliderBridge 
       const fy = 1380 * (9.81 + Math.max(-25, Math.min(25, yErr * 42 - lv.y * 10)));
 
       if (e.driveEnabled) {
-        // Soft lane-following spring-damper & cruise drive (yields naturally to player collisions!).
-        const fx = 1380 * (Math.max(-14, Math.min(14, (e.targetPos.x - pos.x) * 3.8 + (e.targetVel.x - lv.x) * 2.8)));
-        const fz = 1380 * (Math.max(-14, Math.min(14, (e.targetPos.z - pos.z) * 3.8 + (e.targetVel.z - lv.z) * 2.8)));
+        // Responsive lane-following spring-damper & cruise drive (tracks mountain U-turns smoothly, yields on impact!).
+        const fx = 1380 * (Math.max(-22, Math.min(22, (e.targetPos.x - pos.x) * 6.5 + (e.targetVel.x - lv.x) * 4.2)));
+        const fz = 1380 * (Math.max(-22, Math.min(22, (e.targetPos.z - pos.z) * 6.5 + (e.targetVel.z - lv.z) * 4.2)));
         const yawErr = wrapAngleRad(e.targetYaw - yaw);
-        const ty = Math.max(-6500, Math.min(6500, yawErr * 4200 - av.y * 3200));
+        const ty = Math.max(-9500, Math.min(9500, yawErr * 6800 - av.y * 3600));
         rec.body.resetForces(true);
         rec.body.resetTorques(true);
         rec.body.addForce({ x: fx, y: fy, z: fz }, true);

@@ -5,7 +5,7 @@ import type { Vec3 } from '../world/types.ts';
 /** Unified moon direction so sky glow, moon disc, and DirectionalLight moonKey match 1:1. */
 export const MOON_DIR = new THREE.Vector3(0.20, 0.30, -0.93).normalize();
 export const MOUNTAIN_MOON_DIR = new THREE.Vector3(-0.26, 0.25, -0.93).normalize();
-const MOON_DISTANCE = 320;
+const MOON_DISTANCE = 620;
 
 const SKY_VERTEX_SHADER = /* glsl */ `
   varying vec3 vWorldDir;
@@ -262,7 +262,7 @@ export class NightSky {
     this.cloudTexture = createTileableCloudTexture();
 
     // 1. Procedural atmospheric sky dome with violet-indigo gradient, Milky Way, and moonlit clouds.
-    const skyGeo = new THREE.SphereGeometry(390, 40, 24);
+    const skyGeo = new THREE.SphereGeometry(760, 40, 24);
     this.skyMat = new THREE.ShaderMaterial({
       uniforms: {
         uMoonDir: { value: MOON_DIR.clone() },
@@ -284,7 +284,7 @@ export class NightSky {
     this.geometries.push(skyGeo);
 
     // 2. Soft wide atmospheric moon halo + crisp detailed lunar disc.
-    const haloGeo = new THREE.PlaneGeometry(156, 156);
+    const haloGeo = new THREE.PlaneGeometry(302, 302);
     this.haloMat = new THREE.MeshBasicMaterial({
       map: this.haloTexture,
       transparent: true,
@@ -298,7 +298,7 @@ export class NightSky {
     this.moonHalo.renderOrder = -8;
     this.geometries.push(haloGeo);
 
-    const moonGeo = new THREE.PlaneGeometry(34, 34);
+    const moonGeo = new THREE.PlaneGeometry(66, 66);
     this.moonMat = new THREE.MeshBasicMaterial({
       map: this.moonTexture,
       transparent: true,
@@ -436,7 +436,7 @@ export class NightSky {
       return seed / 4294967296;
     };
 
-    const r = 365;
+    const r = 710;
     for (let i = 0; i < starCount; i += 1) {
       if (i < starCount * 0.42) {
         // Cluster ~42% of stars gently along the Milky Way band.

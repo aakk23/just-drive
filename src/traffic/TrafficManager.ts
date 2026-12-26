@@ -101,6 +101,10 @@ function wrapAngleRad(a: number): number {
   return r;
 }
 
+function shortestYawLerp(a: number, b: number, t: number): number {
+  return a + wrapAngleRad(b - a) * t;
+}
+
 /**
  * Rare ambient highway traffic powered by real dynamic Rapier rigid bodies (0–3 nearby)
  * and the user's Volkswagen Golf GTI Mk1 & Golf R32 Mk4 GLBs (with clean low-poly fallback).
@@ -299,8 +303,9 @@ export class TrafficManager {
       });
       const yaw = a.state.direction === 1 ? f.yaw : f.yaw + Math.PI;
       const vx = f.tangent.x * a.state.direction * a.state.speedMs;
+      const vy = f.tangent.y * a.state.direction * a.state.speedMs;
       const vz = f.tangent.z * a.state.direction * a.state.speedMs;
-      const spawnVel = { x: vx, y: 0, z: vz };
+      const spawnVel = { x: vx, y: vy, z: vz };
 
       return {
         id: a.state.id,
@@ -348,10 +353,9 @@ export class TrafficManager {
           )
         : 0;
 
-      // Only trigger impact release when NOT already impacted (prevents infinite freeze-lock
-      // where stopped velocity keeps re-arming impactedTimer every tick).
-      if (!wasImpacted && (distErr > 1.2 || yawErr > 0.25 || (entry.ticksAlive > 4 && deltaV > 2.4))) {
-        entry.state.impactedTimer = 4.5;
+      // Only trigger impact release on a real collision impulse (never during sharp mountain U-turns!).
+      if (!wasImpacted && (distErr > 1.85 || yawErr > 0.35 || (entry.ticksAlive > 6 && deltaV > 3.2))) {
+        entry.state.impactedTimer = 3.8;
         anyNewImpact = true;
       }
 
@@ -362,12 +366,15 @@ export class TrafficManager {
       };
       entry.ticksAlive += 1;
 
+      const slopePitch = Math.asin(Math.max(-0.22, Math.min(0.22, f.tangent.y))) * entry.state.direction;
       entry.mesh.position.set(
         phys.position.x,
-        phys.position.y - (TRAFFIC_BODY_CENTER_OFFSET_Y - 0.34),
+        f.position.y + this.rebaser.offset.y + 0.34,
         phys.position.z,
       );
+      entry.mesh.rotation.order = 'YXZ';
       entry.mesh.rotation.y = phys.yaw;
+      entry.mesh.rotation.x = wasImpacted ? 0 : slopePitch;
     }
 
     return anyNewImpact;
@@ -397,8 +404,12 @@ export class TrafficManager {
     if (this.active.length < MAX_TRAFFIC_VEHICLES && playerApproxS + 260 >= this.nextSpawnAheadS) {
       const direction: 1 | -1 = this.rand() < 0.62 ? -1 : 1;
       const laneOffset = direction === -1 ? -LANE_WIDTH_M * 0.5 : LANE_WIDTH_M * 0.5;
-      const speedMs =
-        direction === -1
+      const isMountain = this.spline.getScenery() === 'mountain_pass';
+      const speedMs = isMountain
+        ? direction === -1
+          ? 11 + this.rand() * 4
+          : 12 + this.rand() * 4
+        : direction === -1
           ? 20 + this.rand() * 8
           : 21 + this.rand() * 5;
       const spawnS = Math.max(playerApproxS + 220, this.nextSpawnAheadS);
@@ -504,10 +515,18 @@ export class TrafficManager {
         y: a.position.y + (b.position.y - a.position.y) * frac,
         z: a.position.z + (b.position.z - a.position.z) * frac,
       },
-      tangent: a.tangent,
-      right: a.right,
+      tangent: {
+        x: a.tangent.x + (b.tangent.x - a.tangent.x) * frac,
+        y: a.tangent.y + (b.tangent.y - a.tangent.y) * frac,
+        z: a.tangent.z + (b.tangent.z - a.tangent.z) * frac,
+      },
+      right: {
+        x: a.right.x + (b.right.x - a.right.x) * frac,
+        y: a.right.y + (b.right.y - a.right.y) * frac,
+        z: a.right.z + (b.right.z - a.right.z) * frac,
+      },
       up: a.up,
-      yaw: a.yaw + (b.yaw - a.yaw) * frac,
+      yaw: shortestYawLerp(a.yaw, b.yaw, frac),
       curvature: a.curvature,
       grade: a.grade,
     };
@@ -521,7 +540,9 @@ export class TrafficManager {
       z: f.position.z + f.right.z * state.laneOffset,
     });
     mesh.position.set(local.x, local.y, local.z);
+    mesh.rotation.order = 'YXZ';
     mesh.rotation.y = state.direction === 1 ? f.yaw : f.yaw + Math.PI;
+    mesh.rotation.x = Math.asin(Math.max(-0.22, Math.min(0.22, f.tangent.y))) * state.direction;
   }
 
   private upgradeFallbackMeshes(): void {

@@ -75,8 +75,8 @@ export function generateForestPlacements(
 
     for (const side of [-1, 1] as const) {
       const cliffBlend = isMountain ? sampleMountainCliffBlend(f.right.x, side) : 1;
-      // Keep the glowing Night City Valley overlook 100% open & unobstructed on mountain pass!
-      if (isMountain && cliffBlend < 0.56) {
+      // Keep the glowing Night City Valley overlook & outer hairpin transition 100% open (no floating trees!).
+      if (isMountain && cliffBlend < 0.78) {
         continue;
       }
 
@@ -88,8 +88,8 @@ export function generateForestPlacements(
           continue;
         }
 
-        const baseMin = isMountain ? 7.5 : c === 0 ? MIN_CLEARANCE_FROM_EDGE_M : c === 1 ? 13.0 : 27.0;
-        const baseMax = isMountain ? 38.0 : c === 0 ? 12.5 : c === 1 ? 26.5 : maxFlankOffset;
+        const baseMin = isMountain ? 9.0 : c === 0 ? MIN_CLEARANCE_FROM_EDGE_M : c === 1 ? 13.0 : 27.0;
+        const baseMax = isMountain ? 34.0 : c === 0 ? 12.5 : c === 1 ? 26.5 : maxFlankOffset;
         const distFromEdge = baseMin + rand() * (baseMax - baseMin);
         const lateralOffset = side * (HALF_TOTAL + distFromEdge);
 
@@ -147,7 +147,7 @@ export function generateForestPlacements(
         bushMatrices.push(dummy.matrix.clone());
       }
 
-      if (i % (isMountain ? 5 : 6) === 0 && rand() < (isMountain ? 0.45 : 0.40)) {
+      if (i % (isMountain ? 5 : 6) === 0 && rand() < (isMountain ? 0.45 : 0.40) && (!isMountain || cliffBlend >= 0.78)) {
         const rockDist = isMountain ? 2.6 + rand() * 12.0 : 3.0 + rand() * 8.5;
         const lat = side * (HALF_TOTAL + rockDist);
         const gy = sampleTerrainMeshY(rockDist, f.s, worldSeed, side, scenery, f.right.x);
