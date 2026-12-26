@@ -412,7 +412,7 @@ export function buildRoadSegmentData(
           if (edgeCliff < 0.72) {
             const skirtOff = side * HALF_TOTAL;
             const skirtOutNorm = tmp.copy(rVec).multiplyScalar(side).clone();
-            const wallDepth = -16.0;
+            const wallDepth = -28.0;
             pushQuad(
               railPos, railNorm, railIdx,
               tmp.copy(cVec).addScaledVector(rVec, skirtOff).addScaledVector(uVec, wallDepth).clone(),

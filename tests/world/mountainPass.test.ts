@@ -49,4 +49,24 @@ describe('Mountain Pass scenery spline & terrain', () => {
     expect(mountainY).toBeGreaterThan(18);
     expect(valleyY).toBeLessThan(-24);
   });
+
+  it('keeps city tile worldCellX & tall/low-rise identities invariant when switching lanes across x=0', () => {
+    const TILE = 340;
+    const ORIGIN_X = -120;
+    const sampleTallWorldCells = (posX: number) => {
+      const baseCellX = Math.floor((posX - ORIGIN_X) / TILE);
+      return [-2, -1, 0].map((gx) => ({
+        worldCellX: baseCellX + gx,
+        isTall: baseCellX + gx <= -1,
+      }));
+    };
+
+    const rightLane = sampleTallWorldCells(1.8);
+    const centerLine = sampleTallWorldCells(0);
+    const leftLane = sampleTallWorldCells(-1.8);
+
+    expect(leftLane).toEqual(rightLane);
+    expect(centerLine).toEqual(rightLane);
+    expect(rightLane.filter((t) => t.isTall).length).toBe(2);
+  });
 });

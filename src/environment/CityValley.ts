@@ -3,7 +3,11 @@ import { createSeededRandom } from '../world/RoadSpline.ts';
 import type { Vec3 } from '../world/types.ts';
 
 const TILE_SIZE_M = 340;
-const VALLEY_DROP_M = 46;
+// Shift tile origin East edge of worldCellX = -1 to x = -120 m so crossing x = 0 (left/right lane)
+// NEVER changes any tile's worldCellX or building heights!
+const CITY_GRID_ORIGIN_X = -120;
+// Deep enough below the road & trailing switchback legs that the city floor never cuts through cliffs.
+const VALLEY_DROP_M = 68;
 
 function createNightCityTexture(): THREE.CanvasTexture {
   const size = 1024;
@@ -13,11 +17,9 @@ function createNightCityTexture(): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d')!;
   const rand = createSeededRandom(20261226);
 
-  // Dark midnight valley floor
   ctx.fillStyle = '#03060d';
   ctx.fillRect(0, 0, size, size);
 
-  // Soft warm ambient urban glow pools simulating light pollution mist
   for (let i = 0; i < 16; i += 1) {
     const gx = rand() * size;
     const gy = rand() * size;
@@ -31,14 +33,12 @@ function createNightCityTexture(): THREE.CanvasTexture {
     ctx.fillRect(0, 0, size, size);
   }
 
-  // Orthogonal avenue grid with warm sodium-vapor & crisp LED corridors
   const step = 128;
   for (let g = 0; g < size; g += step) {
     ctx.fillStyle = 'rgba(255, 200, 118, 0.56)';
     ctx.fillRect(g, 0, 2.8, size);
     ctx.fillRect(0, g, size, 2.8);
 
-    // Streetlight bead dots along major avenues
     for (let p = 0; p < size; p += 16) {
       const bright = 0.55 + rand() * 0.45;
       ctx.fillStyle = rand() < 0.78
@@ -53,14 +53,12 @@ function createNightCityTexture(): THREE.CanvasTexture {
     }
   }
 
-  // Secondary cross streets
   for (let g = 64; g < size; g += 128) {
     ctx.fillStyle = 'rgba(255, 174, 92, 0.24)';
     ctx.fillRect(g, 0, 1.4, size);
     ctx.fillRect(0, g, size, 1.4);
   }
 
-  // Dense sparkling city block lights (tungsten amber, cool white LED, subtle neon)
   for (let i = 0; i < 6500; i += 1) {
     const x = rand() * size;
     const y = rand() * size;
@@ -138,9 +136,9 @@ function createUrbanGlowTexture(): THREE.CanvasTexture {
   ctx.clearRect(0, 0, w, h);
 
   const gradV = ctx.createLinearGradient(0, h, 0, 0);
-  gradV.addColorStop(0, 'rgba(255, 162, 74, 0.30)');
-  gradV.addColorStop(0.28, 'rgba(210, 128, 78, 0.14)');
-  gradV.addColorStop(0.62, 'rgba(54, 78, 126, 0.05)');
+  gradV.addColorStop(0, 'rgba(255, 162, 74, 0.32)');
+  gradV.addColorStop(0.28, 'rgba(210, 128, 78, 0.15)');
+  gradV.addColorStop(0.62, 'rgba(54, 78, 126, 0.06)');
   gradV.addColorStop(1, 'rgba(6, 12, 24, 0)');
   ctx.fillStyle = gradV;
   ctx.fillRect(0, 0, w, h);
@@ -151,32 +149,34 @@ function createUrbanGlowTexture(): THREE.CanvasTexture {
 }
 
 /**
- * Towering jagged mountain peak wall framing the East (+X) cliffside horizon.
+ * Towering jagged mountain peak arc strictly inside the East (+X) hemisphere
+ * (`angle ∈ [-0.40π, +0.40π]` -> x >= +173 m everywhere), planted firmly at the
+ * valley floor (`-VALLEY_DROP_M - 4`) so peaks NEVER leak or float over the West city!
  */
 function buildEastPeakArcGeometry(): THREE.BufferGeometry {
-  const segs = 96;
+  const segs = 84;
   const radius = 560;
   const positions: number[] = [];
   const colors: number[] = [];
   const indices: number[] = [];
   const rand = createSeededRandom(900123);
 
-  const colLow = new THREE.Color('#070d18');
+  const colLow = new THREE.Color('#060c16');
   const colHigh = new THREE.Color('#19283e');
+  const base = -VALLEY_DROP_M - 4;
 
   for (let i = 0; i <= segs; i += 1) {
     const t = i / segs;
-    const angle = -Math.PI * 0.56 + t * Math.PI * 1.12;
+    const angle = -Math.PI * 0.40 + t * Math.PI * 0.80;
     const x = Math.cos(angle) * radius;
     const z = Math.sin(angle) * radius;
     const edgeFade = Math.sin(t * Math.PI);
     const h =
       edgeFade *
-      (135 +
-        Math.abs(Math.sin(t * 17.3 + 0.8)) * 96 +
-        Math.abs(Math.cos(t * 9.1 - 0.5)) * 68 +
-        rand() * 24);
-    const base = -140;
+      (120 +
+        Math.abs(Math.sin(t * 17.3 + 0.8)) * 78 +
+        Math.abs(Math.cos(t * 9.1 - 0.5)) * 54 +
+        rand() * 20);
     positions.push(x, base, z, x, base + h, z);
     colors.push(colLow.r, colLow.g, colLow.b, colHigh.r, colHigh.g, colHigh.b);
     if (i < segs) {
@@ -193,45 +193,38 @@ function buildEastPeakArcGeometry(): THREE.BufferGeometry {
   return geo;
 }
 
-/**
- * Generates one rigid tile containing BOTH the city ground carpet AND the 3D skyscrapers +
- * aviation beacons anchored directly to its street blocks (zero sliding / parallax mismatch!).
- */
 interface TileBlueprint {
   towerMatrices: THREE.Matrix4[];
   beaconMatrices: THREE.Matrix4[];
 }
 
-function buildCityTileBlueprint(allowTallSkyscrapers: boolean): TileBlueprint {
-  const rand = createSeededRandom(allowTallSkyscrapers ? 20260718 : 20260719);
+function buildCityTileBlueprint(tallSkyline: boolean): TileBlueprint {
+  const rand = createSeededRandom(tallSkyline ? 20260718 : 20260719);
   const towerMatrices: THREE.Matrix4[] = [];
   const beaconMatrices: THREE.Matrix4[] = [];
   const dummy = new THREE.Object3D();
 
-  // Align buildings neatly inside the 8x8 city block grid matching createNightCityTexture()!
   const cells = 8;
   const cellSize = TILE_SIZE_M / cells;
 
   for (let gx = 0; gx < cells; gx += 1) {
     for (let gz = 0; gz < cells; gz += 1) {
-      if (rand() < 0.30) {
+      if (rand() < 0.28) {
         continue;
       }
       const count = rand() < 0.45 ? 2 : 1;
       for (let k = 0; k < count; k += 1) {
         const cx = (gx + 0.25 + rand() * 0.5) * cellSize - TILE_SIZE_M * 0.5;
         const cz = (gz + 0.25 + rand() * 0.5) * cellSize - TILE_SIZE_M * 0.5;
-        // Keep the Eastmost 120 m of skyline tiles low-rise so NO tall tower can ever sit near the road!
-        const safeForTall = allowTallSkyscrapers && cx < TILE_SIZE_M * 0.5 - 120;
-        const isHero = safeForTall && rand() < 0.22;
-        const w = isHero ? 10 + rand() * 9 : 6 + rand() * 8;
-        const d = isHero ? 10 + rand() * 9 : 6 + rand() * 8;
-        // Low-rise cap (<= 18 m) keeps roofs >= 28 m safely below the mountain road & cliff!
+        const isHero = tallSkyline && rand() < 0.20;
+        const w = isHero ? 11 + rand() * 9 : 6 + rand() * 8;
+        const d = isHero ? 11 + rand() * 9 : 6 + rand() * 8;
+        // Taller downtown skyline compensates for deeper VALLEY_DROP_M so towers shine clearly above guardrail!
         const h = isHero
-          ? 28 + rand() * 32
-          : safeForTall
-            ? 8 + rand() * 20
-            : 6 + rand() * 12;
+          ? 42 + rand() * 44
+          : tallSkyline
+            ? 14 + rand() * 28
+            : 8 + rand() * 16;
 
         dummy.position.set(cx, h * 0.5, cz);
         dummy.rotation.set(0, 0, 0);
@@ -240,7 +233,7 @@ function buildCityTileBlueprint(allowTallSkyscrapers: boolean): TileBlueprint {
         towerMatrices.push(dummy.matrix.clone());
 
         if (isHero) {
-          dummy.position.set(cx, h + 1.2, cz);
+          dummy.position.set(cx, h + 1.4, cz);
           dummy.rotation.set(0, 0, 0);
           dummy.scale.set(1, 1, 1);
           dummy.updateMatrix();
@@ -253,12 +246,22 @@ function buildCityTileBlueprint(allowTallSkyscrapers: boolean): TileBlueprint {
   return { towerMatrices, beaconMatrices };
 }
 
+interface CityTileRecord {
+  gx: number;
+  gz: number;
+  group: THREE.Group;
+  tallTowers: THREE.InstancedMesh;
+  tallBeacons: THREE.InstancedMesh;
+  nearTowers: THREE.InstancedMesh;
+}
+
 /**
  * World-anchored infinite Night City Valley overlook for Mountain Pass:
- * - Renders a repeating rigid grid of city tiles (ground streets + skyscrapers + red beacons
- *   locked in ONE coordinate frame per tile so buildings NEVER slide across the ground!).
- * - Spans the entire West (-X) hemisphere from North-West to South-West so BOTH directions
- *   after every 180° U-turn hairpin overlook a full glowing metropolis skyline!
+ * - Grid origin sits at x = CITY_GRID_ORIGIN_X (-120 m) and each tile picks its
+ *   tall vs low-rise mesh strictly by invariant `worldCellX` — so crossing the yellow
+ *   center line (left lane <-> right lane) NEVER changes any building's height!
+ * - Streets, buildings, and red aviation beacons live inside the exact same rigid tile group.
+ * - East alpine peak arc stays strictly inside the East (+X) hemisphere and planted on the ground.
  */
 export class CityValley {
   readonly group = new THREE.Group();
@@ -270,7 +273,7 @@ export class CityValley {
   private readonly glowArc: THREE.Mesh;
   private readonly eastPeaks: THREE.Mesh;
   private readonly worldTileLayer = new THREE.Group();
-  private readonly tiles: Array<{ gx: number; gz: number; group: THREE.Group }> = [];
+  private readonly tiles: CityTileRecord[] = [];
   private readonly ownedGeos: THREE.BufferGeometry[] = [];
   private readonly ownedMats: THREE.Material[] = [];
 
@@ -298,7 +301,7 @@ export class CityValley {
       fog: true,
     });
 
-    const beaconGeo = new THREE.SphereGeometry(1.0, 6, 6);
+    const beaconGeo = new THREE.SphereGeometry(1.1, 6, 6);
     this.beaconMat = new THREE.MeshBasicMaterial({
       color: '#ff4242',
       fog: false,
@@ -307,55 +310,57 @@ export class CityValley {
     this.ownedGeos.push(planeGeo, towerGeo, beaconGeo);
     this.ownedMats.push(planeMat, towerMat, this.beaconMat);
 
-    const skylineBlueprint = buildCityTileBlueprint(true);
-    const nearBlueprint = buildCityTileBlueprint(false);
+    const tallBp = buildCityTileBlueprint(true);
+    const nearBp = buildCityTileBlueprint(false);
 
-    // Rigid 3×4 grid of city tiles spanning West (-X) seamlessly from North-West to South-West!
-    // Every tile locks its ground carpet, buildings, and beacons together as ONE solid object!
+    // Rigid 3×4 grid spanning West (-X) across North-West through South-West.
     for (let gx = -2; gx <= 0; gx += 1) {
-      const bp = gx < 0 ? skylineBlueprint : nearBlueprint;
       for (let gz = -2; gz <= 1; gz += 1) {
         const tileGroup = new THREE.Group();
         const ground = new THREE.Mesh(planeGeo, planeMat);
         tileGroup.add(ground);
 
-        const towers = new THREE.InstancedMesh(towerGeo, towerMat, bp.towerMatrices.length);
-        towers.frustumCulled = false;
-        for (let i = 0; i < bp.towerMatrices.length; i += 1) {
-          towers.setMatrixAt(i, bp.towerMatrices[i]!);
+        const tallTowers = new THREE.InstancedMesh(towerGeo, towerMat, tallBp.towerMatrices.length);
+        tallTowers.frustumCulled = false;
+        for (let i = 0; i < tallBp.towerMatrices.length; i += 1) {
+          tallTowers.setMatrixAt(i, tallBp.towerMatrices[i]!);
         }
-        towers.instanceMatrix.needsUpdate = true;
-        tileGroup.add(towers);
+        tallTowers.instanceMatrix.needsUpdate = true;
 
-        if (bp.beaconMatrices.length > 0) {
-          const beacons = new THREE.InstancedMesh(
-            beaconGeo,
-            this.beaconMat,
-            bp.beaconMatrices.length,
-          );
-          beacons.frustumCulled = false;
-          for (let i = 0; i < bp.beaconMatrices.length; i += 1) {
-            beacons.setMatrixAt(i, bp.beaconMatrices[i]!);
-          }
-          beacons.instanceMatrix.needsUpdate = true;
-          tileGroup.add(beacons);
+        const tallBeacons = new THREE.InstancedMesh(
+          beaconGeo,
+          this.beaconMat,
+          tallBp.beaconMatrices.length,
+        );
+        tallBeacons.frustumCulled = false;
+        for (let i = 0; i < tallBp.beaconMatrices.length; i += 1) {
+          tallBeacons.setMatrixAt(i, tallBp.beaconMatrices[i]!);
         }
+        tallBeacons.instanceMatrix.needsUpdate = true;
 
+        const nearTowers = new THREE.InstancedMesh(towerGeo, towerMat, nearBp.towerMatrices.length);
+        nearTowers.frustumCulled = false;
+        for (let i = 0; i < nearBp.towerMatrices.length; i += 1) {
+          nearTowers.setMatrixAt(i, nearBp.towerMatrices[i]!);
+        }
+        nearTowers.instanceMatrix.needsUpdate = true;
+
+        tileGroup.add(tallTowers, tallBeacons, nearTowers);
         this.worldTileLayer.add(tileGroup);
-        this.tiles.push({ gx, gz, group: tileGroup });
+        this.tiles.push({ gx, gz, group: tileGroup, tallTowers, tallBeacons, nearTowers });
       }
     }
 
-    // Soft warm city horizon light-pollution glow arc (West side)
+    // Soft warm city horizon light-pollution glow arc strictly over West (-X) hemisphere
     const glowGeo = new THREE.CylinderGeometry(
       620,
       620,
-      195,
+      200,
       48,
       1,
       true,
-      Math.PI * 0.06,
-      Math.PI * 0.88,
+      Math.PI * 0.08,
+      Math.PI * 0.84,
     );
     glowGeo.rotateY(Math.PI);
     const glowMat = new THREE.MeshBasicMaterial({
@@ -369,10 +374,10 @@ export class CityValley {
     this.ownedGeos.push(glowGeo);
     this.ownedMats.push(glowMat);
     this.glowArc = new THREE.Mesh(glowGeo, glowMat);
-    this.glowArc.position.set(0, -18, 0);
+    this.glowArc.position.set(0, -28, 0);
     this.glowArc.renderOrder = -1;
 
-    // Towering East alpine peak range framing the mountain cliffside
+    // Towering East alpine peak arc strictly inside the East (+X) mountain hemisphere
     const peakGeo = buildEastPeakArcGeometry();
     const peakMat = new THREE.MeshBasicMaterial({
       vertexColors: true,
@@ -391,8 +396,8 @@ export class CityValley {
   }
 
   /**
-   * Positions the rigid city tiles in logical world space modulo TILE_SIZE_M so BOTH
-   * streets and skyscrapers stay 100% locked together with zero relative sliding!
+   * Locks every city tile & building in invariant logical world space anchored at
+   * CITY_GRID_ORIGIN_X (-120 m). Lane changes never toggle tile identities or building heights!
    */
   update(localPos: Vec3, logicalPos: Vec3, dt: number): void {
     if (!this.group.visible) {
@@ -402,14 +407,22 @@ export class CityValley {
 
     this.group.position.set(localPos.x, localPos.y, localPos.z);
 
-    // Keep the West-side tile indices fixed relative to the current world cell so
-    // streets & buildings translate together rigidly in 3D space (100% real parallax!).
-    const baseCellX = Math.floor(logicalPos.x / TILE_SIZE_M);
+    // Shift cell boundaries relative to CITY_GRID_ORIGIN_X (-120 m) so x = 0 (road centerline)
+    // is NEVER a cell boundary! Every worldCellX <= -1 is permanently tall skyline forever.
+    const relX = logicalPos.x - CITY_GRID_ORIGIN_X;
+    const baseCellX = Math.floor(relX / TILE_SIZE_M);
     const baseCellZ = Math.floor(logicalPos.z / TILE_SIZE_M);
-    const offsetX = baseCellX * TILE_SIZE_M - logicalPos.x;
+    const offsetX = baseCellX * TILE_SIZE_M + CITY_GRID_ORIGIN_X - logicalPos.x;
     const offsetZ = baseCellZ * TILE_SIZE_M - logicalPos.z;
 
     for (const tile of this.tiles) {
+      const worldCellX = baseCellX + tile.gx;
+      // Tall skyscrapers live strictly West of x = -120 m (worldCellX <= -1).
+      const isTall = worldCellX <= -1;
+      tile.tallTowers.visible = isTall;
+      tile.tallBeacons.visible = isTall;
+      tile.nearTowers.visible = !isTall;
+
       tile.group.position.set(
         (tile.gx + 0.5) * TILE_SIZE_M + offsetX,
         -VALLEY_DROP_M,
@@ -417,7 +430,6 @@ export class CityValley {
       );
     }
 
-    // Slow realistic pulsing red aviation beacons atop downtown towers
     const pulse = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(this.elapsedS * 2.4));
     this.beaconMat.color.setRGB(1.0 * pulse, 0.22 * pulse, 0.20 * pulse);
   }
