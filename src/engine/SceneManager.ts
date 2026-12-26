@@ -541,6 +541,7 @@ export class SceneManager {
     const shoulderMat = new THREE.MeshLambertMaterial({
       color: '#8f9bab',
       map: this.shoulderTexture,
+      side: THREE.DoubleSide,
     });
     const terrainMat = new THREE.MeshLambertMaterial({
       color: '#0c1520',

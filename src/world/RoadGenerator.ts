@@ -43,17 +43,19 @@ function smooth01(t: number): number {
 
 /**
  * 0 = West city valley drop-off, 1 = East steep rocky mountain cliffside.
- * Smoothly blends around U-turn hairpin apexes so geometry never pops.
+ * Wide smoothstep blend (~110 m arc) keeps hairpin transitions broad and natural
+ * instead of pinching into a sharp vertical blade.
  */
 export function sampleMountainCliffBlend(frameRightX: number, side: -1 | 1): number {
   const eastDot = frameRightX * side; // +1 on East (+X) mountain side, -1 on West (-X) city side
-  return smooth01((eastDot + 0.30) / 0.72);
+  return smooth01((eastDot + 0.55) / 1.15);
 }
 
 /**
  * Mountain pass terrain profile perpendicular to the road edge.
  * - East side (cliffBlend = 1): rises dramatically into stratified granite cliffside (+34 m).
- * - West side (cliffBlend = 0): drops cleanly away (-46 m) so the glowing night city valley shines below.
+ * - West side (cliffBlend = 0): plunges deep (-86 m) strictly BELOW the city floor (-68 m)
+ *   so the mountain slope ALWAYS meets the valley floor solidly with zero floating edge!
  */
 export function sampleMountainTerrainOffsetY(
   lateralDistFromEdge: number,
@@ -73,8 +75,8 @@ export function sampleMountainTerrainOffsetY(
 
   // Dramatic rocky cliff rising uphill on East (+X)
   const cliffY = Math.pow(t, 0.88) * 34.0 + smooth01(t / 0.28) * rockNoise;
-  // Steep plunge down into the glowing city valley on West (-X)
-  const dropY = -Math.pow(t, 0.82) * 44.0 + smooth01(t / 0.4) * (rockNoise * 0.35);
+  // Deep continuous plunge straight into the valley floor below the city plane (-68 m)
+  const dropY = -Math.pow(t, 0.84) * 86.0 + smooth01(t / 0.4) * (rockNoise * 0.35);
 
   return dropY + (cliffY - dropY) * cliffBlend;
 }
@@ -161,6 +163,13 @@ export function buildRoadSegmentData(
   const terrainCol: number[] = [];
   const terrainUv: number[] = [];
   const terrainIdx: number[] = [];
+
+  // Deep rock skirt geometry closing outer mountain cliff undersides straight into the valley floor.
+  const skirtPos: number[] = [];
+  const skirtNorm: number[] = [];
+  const skirtCol: number[] = [];
+  const skirtUv: number[] = [];
+  const skirtIdx: number[] = [];
 
   const isMountain = scenery === 'mountain_pass';
 
@@ -525,6 +534,57 @@ export function buildRoadSegmentData(
   shoulderGeometry.setAttribute('position', new THREE.Float32BufferAttribute(shoulderPos, 3));
   shoulderGeometry.setAttribute('normal', new THREE.Float32BufferAttribute(shoulderNorm, 3));
   shoulderGeometry.setIndex(shoulderIdx);
+
+  // Solid rock backing skirts from BOTH outer terrain edges straight down below the city floor (-96 m).
+  // Built after the frame loop so frame i+1 vertices already exist in terrainPos!
+  if (isMountain) {
+    const deepY = -96.0;
+    const addSkirtWall = (
+      i0: number,
+      i1: number,
+      nx: number,
+      nz: number,
+      refY0: number,
+      refY1: number,
+      tv0: number,
+      tv1: number,
+    ) => {
+      const base = skirtPos.length / 3;
+      const x0 = terrainPos[i0]!, y0 = terrainPos[i0 + 1]!, z0 = terrainPos[i0 + 2]!;
+      const x1 = terrainPos[i1]!, y1 = terrainPos[i1 + 1]!, z1 = terrainPos[i1 + 2]!;
+      const bottom0 = Math.min(y0 - 4, refY0 + deepY);
+      const bottom1 = Math.min(y1 - 4, refY1 + deepY);
+      skirtPos.push(x0, y0, z0, x1, y1, z1, x0, bottom0, z0, x1, bottom1, z1);
+      for (let k = 0; k < 4; k += 1) {
+        skirtNorm.push(nx, 0, nz);
+      }
+      skirtCol.push(0.18, 0.22, 0.29, 0.18, 0.22, 0.29, 0.05, 0.07, 0.11, 0.05, 0.07, 0.11);
+      skirtUv.push(0, tv0, 0, tv1, 1, tv0, 1, tv1);
+      skirtIdx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
+    };
+
+    for (let i = 0; i < frames.length - 1; i += 1) {
+      const f0 = frames[i]!;
+      const f1 = frames[i + 1]!;
+      const tBase = i * 6;
+      const refY0 = f0.position.y - origin.y;
+      const refY1 = f1.position.y - origin.y;
+      const tv0 = f0.s / 28;
+      const tv1 = f1.s / 28;
+      addSkirtWall((tBase + 0) * 3, (tBase + 6) * 3, -f0.right.x, -f0.right.z, refY0, refY1, tv0, tv1);
+      addSkirtWall((tBase + 5) * 3, (tBase + 11) * 3, f0.right.x, f0.right.z, refY0, refY1, tv0, tv1);
+    }
+  }
+
+  // Append deep rock skirt quads into terrainGeometry so they share the exact double-sided granite material.
+  if (skirtPos.length > 0) {
+    const vOffset = terrainPos.length / 3;
+    for (let k = 0; k < skirtPos.length; k += 1) terrainPos.push(skirtPos[k]!);
+    for (let k = 0; k < skirtNorm.length; k += 1) terrainNorm.push(skirtNorm[k]!);
+    for (let k = 0; k < skirtCol.length; k += 1) terrainCol.push(skirtCol[k]!);
+    for (let k = 0; k < skirtUv.length; k += 1) terrainUv.push(skirtUv[k]!);
+    for (let k = 0; k < skirtIdx.length; k += 1) terrainIdx.push(skirtIdx[k]! + vOffset);
+  }
 
   const terrainGeometry = new THREE.BufferGeometry();
   terrainGeometry.setAttribute('position', new THREE.Float32BufferAttribute(terrainPos, 3));

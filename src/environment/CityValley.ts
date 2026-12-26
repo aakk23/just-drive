@@ -163,7 +163,7 @@ function buildEastPeakArcGeometry(): THREE.BufferGeometry {
 
   const colLow = new THREE.Color('#060c16');
   const colHigh = new THREE.Color('#19283e');
-  const base = -VALLEY_DROP_M - 4;
+  const base = -VALLEY_DROP_M - 38;
 
   for (let i = 0; i <= segs; i += 1) {
     const t = i / segs;
