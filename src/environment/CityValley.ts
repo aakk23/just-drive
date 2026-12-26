@@ -198,8 +198,8 @@ interface TileBlueprint {
   beaconMatrices: THREE.Matrix4[];
 }
 
-function buildCityTileBlueprint(tallSkyline: boolean): TileBlueprint {
-  const rand = createSeededRandom(tallSkyline ? 20260718 : 20260719);
+function buildCityTileBlueprint(): TileBlueprint {
+  const rand = createSeededRandom(20260718);
   const towerMatrices: THREE.Matrix4[] = [];
   const beaconMatrices: THREE.Matrix4[] = [];
   const dummy = new THREE.Object3D();
@@ -216,15 +216,10 @@ function buildCityTileBlueprint(tallSkyline: boolean): TileBlueprint {
       for (let k = 0; k < count; k += 1) {
         const cx = (gx + 0.25 + rand() * 0.5) * cellSize - TILE_SIZE_M * 0.5;
         const cz = (gz + 0.25 + rand() * 0.5) * cellSize - TILE_SIZE_M * 0.5;
-        const isHero = tallSkyline && rand() < 0.20;
+        const isHero = rand() < 0.20;
         const w = isHero ? 11 + rand() * 9 : 6 + rand() * 8;
         const d = isHero ? 11 + rand() * 9 : 6 + rand() * 8;
-        // Taller downtown skyline compensates for deeper VALLEY_DROP_M so towers shine clearly above guardrail!
-        const h = isHero
-          ? 42 + rand() * 44
-          : tallSkyline
-            ? 14 + rand() * 28
-            : 8 + rand() * 16;
+        const h = isHero ? 42 + rand() * 44 : 14 + rand() * 28;
 
         dummy.position.set(cx, h * 0.5, cz);
         dummy.rotation.set(0, 0, 0);
@@ -250,9 +245,10 @@ interface CityTileRecord {
   gx: number;
   gz: number;
   group: THREE.Group;
+  cityGround: THREE.Mesh;
+  rockGround: THREE.Mesh;
   tallTowers: THREE.InstancedMesh;
   tallBeacons: THREE.InstancedMesh;
-  nearTowers: THREE.InstancedMesh;
 }
 
 /**
@@ -293,6 +289,12 @@ export class CityValley {
       color: '#ffe8c2',
       fog: true,
     });
+    // Solid dark mountain bedrock under the climbing switchbacks (never city streets under a mountain!).
+    const rockGroundMat = new THREE.MeshBasicMaterial({
+      color: '#050a13',
+      fog: true,
+      side: THREE.DoubleSide,
+    });
 
     const towerGeo = new THREE.BoxGeometry(1, 1, 1);
     const towerMat = new THREE.MeshBasicMaterial({
@@ -308,17 +310,19 @@ export class CityValley {
     });
 
     this.ownedGeos.push(planeGeo, towerGeo, beaconGeo);
-    this.ownedMats.push(planeMat, towerMat, this.beaconMat);
+    this.ownedMats.push(planeMat, rockGroundMat, towerMat, this.beaconMat);
 
-    const tallBp = buildCityTileBlueprint(true);
-    const nearBp = buildCityTileBlueprint(false);
+    const tallBp = buildCityTileBlueprint();
 
     // Rigid 3×4 grid spanning West (-X) across North-West through South-West.
+    // worldCellX <= -1 (x <= -120 m): glowing city streets + skyscrapers + beacons.
+    // worldCellX >= 0  (x >= -120 m): solid dark mountain bedrock (NO floating ridge over city streets!).
     for (let gx = -2; gx <= 0; gx += 1) {
       for (let gz = -2; gz <= 1; gz += 1) {
         const tileGroup = new THREE.Group();
-        const ground = new THREE.Mesh(planeGeo, planeMat);
-        tileGroup.add(ground);
+        const cityGround = new THREE.Mesh(planeGeo, planeMat);
+        const rockGround = new THREE.Mesh(planeGeo, rockGroundMat);
+        tileGroup.add(cityGround, rockGround);
 
         const tallTowers = new THREE.InstancedMesh(towerGeo, towerMat, tallBp.towerMatrices.length);
         tallTowers.frustumCulled = false;
@@ -338,16 +342,9 @@ export class CityValley {
         }
         tallBeacons.instanceMatrix.needsUpdate = true;
 
-        const nearTowers = new THREE.InstancedMesh(towerGeo, towerMat, nearBp.towerMatrices.length);
-        nearTowers.frustumCulled = false;
-        for (let i = 0; i < nearBp.towerMatrices.length; i += 1) {
-          nearTowers.setMatrixAt(i, nearBp.towerMatrices[i]!);
-        }
-        nearTowers.instanceMatrix.needsUpdate = true;
-
-        tileGroup.add(tallTowers, tallBeacons, nearTowers);
+        tileGroup.add(tallTowers, tallBeacons);
         this.worldTileLayer.add(tileGroup);
-        this.tiles.push({ gx, gz, group: tileGroup, tallTowers, tallBeacons, nearTowers });
+        this.tiles.push({ gx, gz, group: tileGroup, cityGround, rockGround, tallTowers, tallBeacons });
       }
     }
 
@@ -417,11 +414,12 @@ export class CityValley {
 
     for (const tile of this.tiles) {
       const worldCellX = baseCellX + tile.gx;
-      // Tall skyscrapers live strictly West of x = -120 m (worldCellX <= -1).
-      const isTall = worldCellX <= -1;
-      tile.tallTowers.visible = isTall;
-      tile.tallBeacons.visible = isTall;
-      tile.nearTowers.visible = !isTall;
+      // Glowing city strictly West of x = -120 m (worldCellX <= -1); solid dark bedrock East!
+      const isCity = worldCellX <= -1;
+      tile.cityGround.visible = isCity;
+      tile.rockGround.visible = !isCity;
+      tile.tallTowers.visible = isCity;
+      tile.tallBeacons.visible = isCity;
 
       tile.group.position.set(
         (tile.gx + 0.5) * TILE_SIZE_M + offsetX,

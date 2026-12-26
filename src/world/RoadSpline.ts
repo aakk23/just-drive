@@ -178,9 +178,10 @@ export class RoadSpline {
       return 0;
     }
     if (this.scenery === 'mountain_pass') {
-      // Calm launch near spawn, then steady scenic mountain ascent (~5.0–5.6% grade).
-      const launch = smoothstep(s / 95);
-      const wave = 0.052 + Math.sin(s * 0.0045) * 0.005;
+      // Calm launch near spawn, then real alpine pass ascent (~7.2% grade, like Stelvio Pass)
+      // so every upper switchback looks cleanly OVER the lower mountain terrace & city skyline!
+      const launch = smoothstep(s / 90);
+      const wave = 0.072 + Math.sin(s * 0.0045) * 0.005;
       return wave * launch;
     }
     const f = s / this.segmentLength;

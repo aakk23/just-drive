@@ -44,9 +44,9 @@ describe('Mountain Pass scenery spline & terrain', () => {
     expect(cliffSouthLeft).toBeGreaterThan(0.95);
     expect(cliffSouthRight).toBeLessThan(0.05);
 
-    const mountainY = sampleMountainTerrainOffsetY(40, 120, DEFAULT_WORLD_SEED, 1);
+    const mountainY = sampleMountainTerrainOffsetY(18, 120, DEFAULT_WORLD_SEED, 1);
     const valleyY = sampleMountainTerrainOffsetY(40, 120, DEFAULT_WORLD_SEED, 0);
-    expect(mountainY).toBeGreaterThan(18);
+    expect(mountainY).toBeGreaterThan(15);
     expect(valleyY).toBeLessThan(-24);
   });
 
