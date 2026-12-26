@@ -53,10 +53,8 @@ export function sampleMountainCliffBlend(frameRightX: number, side: -1 | 1): num
 
 /**
  * Mountain pass terrain profile perpendicular to the road edge.
- * - East side (cliffBlend = 1): rises into a sculpted rounded alpine ridge (+20 m peak
- *   near d=34..42 m, tapering smoothly down on the back side so NO razor-blade vertical
- *   wall ever blocks the upper switchback's view of the glowing city skyline!).
- * - West side (cliffBlend = 0): drops cleanly straight down (-76 m) beneath the city floor.
+ * Matches the true climbing mountain slope (dy/dx ≈ +0.244) so EVERY switchback terrace
+ * merges continuously into ONE solid mountainside — zero floating ridges or blocking walls!
  */
 export function sampleMountainTerrainOffsetY(
   lateralDistFromEdge: number,
@@ -71,17 +69,15 @@ export function sampleMountainTerrainOffsetY(
   const t = clamp01((d - 1.2) / (TERRAIN_FLANK_WIDTH_M - 1.2));
   const seedPhase = (worldSeed & 0xffff) * 0.017;
   const rockNoise =
-    Math.sin(s * 0.023 + d * 0.08 + seedPhase) * 2.1 +
-    Math.cos(s * 0.051 - d * 0.11 + seedPhase * 0.6) * 1.1;
+    Math.sin(s * 0.023 + d * 0.08 + seedPhase) * 1.4 +
+    Math.cos(s * 0.051 - d * 0.11 + seedPhase * 0.6) * 0.7;
 
-  // Dramatic cliff crest peaking at d=18 m (~19 m high), tapering firmly DOWN to -68 m at d=58 m
-  // so every mountain hillside roots directly into the bedrock plane with zero floating edge!
-  const rise = Math.pow(Math.min(1, t / 0.30), 0.85) * 19.0;
-  const backTaper = t > 0.30 ? smooth01((t - 0.30) / 0.70) * 87.0 : 0;
-  const cliffY = rise - backTaper + smooth01(t / 0.28) * rockNoise * (t > 0.30 ? Math.max(0.25, 1 - (t - 0.30)) : 1);
+  // East side (+X): rises smoothly up the mountain slope (~0.244 grade, max ~+14.5 m at 58 m —
+  // strictly BELOW the next upper switchback terrace at +27 m so it NEVER blocks the city view!).
+  const cliffY = d * 0.245 + smooth01(t / 0.35) * rockNoise;
 
-  // Steep plunge straight into the valley floor below the city plane (-70 m)
-  const dropY = -Math.pow(t, 0.85) * 76.0 + smooth01(t / 0.4) * (rockNoise * 0.25);
+  // West side (-X): descends smoothly down the mountain slope (~-0.25 grade) toward the city valley.
+  const dropY = -d * 0.265 + smooth01(t / 0.35) * (rockNoise * 0.45);
 
   return dropY + (cliffY - dropY) * cliffBlend;
 }
@@ -419,7 +415,7 @@ export function buildRoadSegmentData(
           if (edgeCliff < 0.72) {
             const skirtOff = side * HALF_TOTAL;
             const skirtOutNorm = tmp.copy(rVec).multiplyScalar(side).clone();
-            const wallDepth = -28.0;
+            const wallDepth = -2.2;
             pushQuad(
               railPos, railNorm, railIdx,
               tmp.copy(cVec).addScaledVector(rVec, skirtOff).addScaledVector(uVec, wallDepth).clone(),

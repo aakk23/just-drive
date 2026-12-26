@@ -259,6 +259,29 @@ interface CityTileRecord {
  * - Streets, buildings, and red aviation beacons live inside the exact same rigid tile group.
  * - East alpine peak arc stays strictly inside the East (+X) hemisphere and planted on the ground.
  */
+const MOUNTAIN_SLOPE_DY_DX = 0.244;
+
+/**
+ * Single continuous dark granite mountainside backing ALL switchback terraces seamlessly
+ * along `worldY = worldX * 0.244 - 9`, dropping directly into the city floor at x = -240 m.
+ */
+function buildContinuousMountainSlopeGeometry(): THREE.BufferGeometry {
+  const xMin = -245;
+  const xMax = 680;
+  const zHalf = 920;
+  const positions = new Float32Array([
+    xMin, xMin * MOUNTAIN_SLOPE_DY_DX - 14.5, -zHalf,
+    xMax, xMax * MOUNTAIN_SLOPE_DY_DX - 14.5, -zHalf,
+    xMin, xMin * MOUNTAIN_SLOPE_DY_DX - 14.5, zHalf,
+    xMax, xMax * MOUNTAIN_SLOPE_DY_DX - 14.5, zHalf,
+  ]);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setIndex([0, 2, 1, 1, 2, 3]);
+  geo.computeVertexNormals();
+  return geo;
+}
+
 export class CityValley {
   readonly group = new THREE.Group();
 
@@ -268,6 +291,7 @@ export class CityValley {
   private readonly beaconMat: THREE.MeshBasicMaterial;
   private readonly glowArc: THREE.Mesh;
   private readonly eastPeaks: THREE.Mesh;
+  private readonly mountainSlopeMesh: THREE.Mesh;
   private readonly worldTileLayer = new THREE.Group();
   private readonly tiles: CityTileRecord[] = [];
   private readonly ownedGeos: THREE.BufferGeometry[] = [];
@@ -385,7 +409,19 @@ export class CityValley {
     this.ownedMats.push(peakMat);
     this.eastPeaks = new THREE.Mesh(peakGeo, peakMat);
 
-    this.group.add(this.worldTileLayer, this.glowArc, this.eastPeaks);
+    // Continuous solid dark mountain slope backing EVERY switchback leg (zero floating strips or voids!)
+    const slopeGeo = buildContinuousMountainSlopeGeometry();
+    const slopeMat = new THREE.MeshBasicMaterial({
+      color: '#070e1a',
+      side: THREE.DoubleSide,
+      fog: true,
+    });
+    this.ownedGeos.push(slopeGeo);
+    this.ownedMats.push(slopeMat);
+    this.mountainSlopeMesh = new THREE.Mesh(slopeGeo, slopeMat);
+    this.mountainSlopeMesh.frustumCulled = false;
+
+    this.group.add(this.worldTileLayer, this.mountainSlopeMesh, this.glowArc, this.eastPeaks);
   }
 
   setVisible(visible: boolean): void {
@@ -427,6 +463,14 @@ export class CityValley {
         (tile.gz + 0.5) * TILE_SIZE_M + offsetZ,
       );
     }
+
+    // Position the single continuous mountain slope in real world coordinates so EVERY road leg
+    // (SEG 0, SEG 2, SEG 4...) sits solidly on top of one continuous mountain face!
+    this.mountainSlopeMesh.position.set(
+      -logicalPos.x,
+      -logicalPos.y,
+      0,
+    );
 
     const pulse = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(this.elapsedS * 2.4));
     this.beaconMat.color.setRGB(1.0 * pulse, 0.22 * pulse, 0.20 * pulse);
