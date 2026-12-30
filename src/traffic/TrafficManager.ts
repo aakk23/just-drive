@@ -5,6 +5,7 @@ import {
   createHeadlightGlowTexture,
   createTaillightHaloTexture,
 } from '../environment/ProceduralTextures.ts';
+import type { VehiclePassEvent } from '../audio/types.ts';
 import { createSeededRandom, type RoadSpline } from '../world/RoadSpline.ts';
 import type { OriginRebaser } from '../world/OriginRebaser.ts';
 import {
@@ -141,6 +142,8 @@ export class TrafficManager {
     mesh: THREE.Group;
     ticksAlive: number;
     prevVel: Vec3 | null;
+    prevLongitudinal: number | null;
+    passCooldownS: number;
   }> = [];
   private readonly frameCache = new Map<number, RoadFrame[]>();
   private nextId = 1;
@@ -425,7 +428,14 @@ export class TrafficManager {
       const mesh = this.createVehicleMesh(direction);
       this.placeMeshAtArcLength(mesh, state);
       this.group.add(mesh);
-      this.active.push({ state, mesh, ticksAlive: 0, prevVel: null });
+      this.active.push({
+        state,
+        mesh,
+        ticksAlive: 0,
+        prevVel: null,
+        prevLongitudinal: null,
+        passCooldownS: 0,
+      });
 
       this.nextSpawnAheadS = spawnS + MIN_SPAWN_GAP_S + this.rand() * (MAX_SPAWN_GAP_S - MIN_SPAWN_GAP_S);
     }
@@ -451,6 +461,87 @@ export class TrafficManager {
     for (const tpl of this.templates) {
       for (const m of tpl.materials) m.needsUpdate = true;
     }
+  }
+
+  /**
+   * Detects oncoming pass-bys and same-direction overtakes relative to the player,
+   * firing slightly ahead of exact door-to-door crossing so the Doppler whoosh peaks on alignment.
+   */
+  detectPassEvents(
+    playerLocalPos: Vec3,
+    playerHeadingRad: number,
+    dt: number,
+  ): VehiclePassEvent[] {
+    const events: VehiclePassEvent[] = [];
+    if (dt <= 0 || this.active.length === 0) {
+      return events;
+    }
+
+    const fx = -Math.sin(playerHeadingRad);
+    const fz = -Math.cos(playerHeadingRad);
+    const rx = Math.cos(playerHeadingRad);
+    const rz = -Math.sin(playerHeadingRad);
+
+    for (const entry of this.active) {
+      if (entry.passCooldownS > 0) {
+        entry.passCooldownS = Math.max(0, entry.passCooldownS - dt);
+      }
+
+      const p = entry.mesh.position;
+      const dx = p.x - playerLocalPos.x;
+      const dy = Math.abs(p.y - playerLocalPos.y);
+      const dz = p.z - playerLocalPos.z;
+      const longitudinal = dx * fx + dz * fz;
+      const lateral = dx * rx + dz * rz;
+
+      if (Math.abs(longitudinal) > 35) {
+        entry.passCooldownS = 0;
+      }
+
+      const prevLong = entry.prevLongitudinal;
+      entry.prevLongitudinal = longitudinal;
+
+      if (prevLong === null || entry.state.impactedTimer > 0 || entry.passCooldownS > 0) {
+        continue;
+      }
+      if (Math.abs(longitudinal - prevLong) > 25) {
+        continue;
+      }
+      if (dy > 4.5 || Math.abs(lateral) > 12) {
+        continue;
+      }
+
+      const closingSpeed = (prevLong - longitudinal) / dt; // + when closing from ahead
+      const relSpeedMs = Math.abs(closingSpeed);
+      const approachingFromAhead = prevLong > 0 && closingSpeed > 4;
+      const approachingFromBehind = prevLong < 0 && closingSpeed < -4;
+      const crossed =
+        (prevLong > 0 && longitudinal <= 0) || (prevLong < 0 && longitudinal >= 0);
+
+      const leadAhead = Math.min(14, Math.max(4, relSpeedMs * 0.28));
+      const leadBehind = Math.min(11, Math.max(3.5, relSpeedMs * 0.26));
+      const trigger =
+        crossed ||
+        (approachingFromAhead && longitudinal <= leadAhead) ||
+        (approachingFromBehind && -longitudinal <= leadBehind);
+
+      if (!trigger || relSpeedMs < 4) {
+        continue;
+      }
+
+      entry.passCooldownS = 3.0;
+      const pan = Math.min(1, Math.max(-1, lateral / 7.5));
+      const distFactor = Math.min(1, Math.max(0.25, 1 - (Math.abs(lateral) - 2.0) / 10.5));
+      const speedFactor = Math.min(1, Math.max(0.35, relSpeedMs / 36));
+      events.push({
+        pan,
+        intensity: distFactor * speedFactor,
+        relativeSpeedMs: Math.min(70, relSpeedMs),
+        kind: entry.state.direction === -1 ? 'oncoming' : 'overtake',
+      });
+    }
+
+    return events;
   }
 
   clearNear(localPos: Vec3, radiusM = 20): void {

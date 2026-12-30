@@ -30,6 +30,17 @@ export interface AudioSnapshot {
   lastError: string | null;
 }
 
+export interface VehiclePassEvent {
+  /** Stereo pan: -1 = left side of player, +1 = right side of player. */
+  pan: number;
+  /** Normalized strength (0..1) scaled by lateral closeness & relative speed. */
+  intensity: number;
+  /** Relative longitudinal closing speed in m/s. */
+  relativeSpeedMs: number;
+  /** Oncoming pass (opposite lane) vs same-direction overtake. */
+  kind: 'oncoming' | 'overtake';
+}
+
 export const DEFAULT_AUDIO_VOLUMES: AudioVolumes = {
   master: 0.78,
   engine: 0.46,

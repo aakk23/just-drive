@@ -53,6 +53,12 @@ describe('AudioManager (SFX-only mode & fallback)', () => {
     expect(() => audio.suspendForPause()).not.toThrow();
     expect(() => audio.resumeFromPause()).not.toThrow();
     expect(() => audio.playImpact(0.8)).not.toThrow();
+    expect(() =>
+      audio.playVehiclePass(
+        { pan: -0.5, intensity: 0.85, relativeSpeedMs: 42, kind: 'oncoming' },
+        { isCockpit: true, wetness: 0.6 },
+      ),
+    ).not.toThrow();
     expect(() => audio.playUiClick()).not.toThrow();
     expect(() => audio.dispose()).not.toThrow();
   });

@@ -481,6 +481,20 @@ export class GameEngine {
         if (trafficImpacted) {
           this.audio.playImpact(0.75);
         }
+        if (this.started) {
+          const passEvents = this.sceneManager.trafficManager.detectPassEvents(
+            localPos,
+            telemetry.headingRad,
+            fixedDt,
+          );
+          if (passEvents.length > 0) {
+            const isCockpit = this.cameraManager.getMode() === 'cockpit';
+            const wetness = this.weatherManager.getState().wetness;
+            for (const ev of passEvents) {
+              this.audio.playVehiclePass(ev, { isCockpit, wetness });
+            }
+          }
+        }
 
         // 2. Atomic origin rebase keeps Rapier, meshes, camera & interpolation near (0,0,0) forever.
         const shift = this.sceneManager.worldStreamer.rebaser.checkAndComputeShift(localPos);

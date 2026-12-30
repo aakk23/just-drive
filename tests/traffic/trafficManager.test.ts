@@ -165,4 +165,37 @@ describe('TrafficManager (rare spline-following ambient traffic)', () => {
 
     tm.dispose();
   });
+
+  it('detects oncoming/overtake pass events with stereo pan, vertical guard, and cooldown', () => {
+    const spline = new RoadSpline(20261225);
+    const rebaser = new OriginRebaser();
+    const tm = new TrafficManager(spline, rebaser, 20261225);
+
+    tm.update(0.1, 1, { x: 0, y: 0, z: 0 });
+    const mesh = tm.group.children[0]!;
+    const state = tm.getActiveStates()[0]!;
+    const dt = 1 / 60;
+
+    // Place vehicle on the player's left (-3.6 m) approaching from 18 m ahead (-Z).
+    mesh.position.set(-3.6, 0.34, -18);
+    expect(tm.detectPassEvents({ x: 0, y: 0.6, z: 0 }, 0, dt)).toEqual([]);
+
+    // Step rapidly past the player (50 m/s closing speed) into the lead window.
+    mesh.position.set(-3.6, 0.34, -12);
+    const events = tm.detectPassEvents({ x: 0, y: 0.6, z: 0 }, 0, dt);
+    expect(events.length).toBe(1);
+    expect(events[0]!.pan).toBeLessThan(-0.3);
+    expect(events[0]!.intensity).toBeGreaterThan(0.4);
+    expect(events[0]!.kind).toBe(state.direction === -1 ? 'oncoming' : 'overtake');
+
+    // Immediate next crossing step stays suppressed by cooldown.
+    mesh.position.set(-3.6, 0.34, 0);
+    expect(tm.detectPassEvents({ x: 0, y: 0.6, z: 0 }, 0, dt)).toEqual([]);
+
+    // Different vertical terrace (Mountain Pass switchback > 4.5 m above) never fires.
+    mesh.position.set(-3.6, 18, -12);
+    expect(tm.detectPassEvents({ x: 0, y: 0.6, z: 0 }, 0, dt)).toEqual([]);
+
+    tm.dispose();
+  });
 });

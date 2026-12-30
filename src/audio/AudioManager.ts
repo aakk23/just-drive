@@ -8,6 +8,7 @@ import {
   type AudioStatus,
   type AudioTelemetryInput,
   type AudioVolumes,
+  type VehiclePassEvent,
 } from './types.ts';
 
 /**
@@ -48,6 +49,7 @@ export class AudioManager {
 
   private lastWiperCycle = -1;
   private lastImpactMs = 0;
+  private lastPassMs = 0;
   private suspendedBySystem = false;
   private disposed = false;
 
@@ -114,6 +116,111 @@ export class AudioManager {
         this.status = this.ctx.state === 'running' ? 'running' : 'suspended';
       }
     });
+  }
+
+  /**
+   * Stereo Doppler pass-by / overtaking whoosh for nearby traffic:
+   * - Filtered pink-noise tire/wind shear peaking as the car crosses your door.
+   * - Soft Doppler pitch-dropping engine/tire hum (`approach -> recede`).
+   * - Extra high-mid spray hiss on wet roads and subtle glass muffling in cockpit view.
+   */
+  playVehiclePass(
+    event: VehiclePassEvent,
+    opts: { isCockpit: boolean; wetness: number },
+  ): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running' || !this.sfxGain) return;
+    const nowMs = performance.now();
+    if (nowMs - this.lastPassMs < 180) return;
+    this.lastPassMs = nowMs;
+
+    const now = ctx.currentTime;
+    const relSpeed = Math.min(70, Math.max(5, event.relativeSpeedMs));
+    const isOncoming = event.kind === 'oncoming';
+    const duration = Math.min(1.85, Math.max(0.68, 26 / relSpeed));
+    const peakOffset = duration * 0.42;
+    const endOffset = duration;
+    const amp =
+      Math.min(1, Math.max(0.2, event.intensity)) *
+      (opts.isCockpit ? 0.78 : 1.0) *
+      (isOncoming ? 1.0 : 0.85);
+    const wet = Math.min(1, Math.max(0, opts.wetness));
+
+    // Optional stereo panner (falls back cleanly to mono if unavailable)
+    const pan = Math.min(1, Math.max(-1, event.pan));
+    const panner = typeof ctx.createStereoPanner === 'function' ? ctx.createStereoPanner() : null;
+    if (panner) {
+      panner.pan.setValueAtTime(pan * 0.72, now);
+      panner.pan.linearRampToValueAtTime(pan, now + peakOffset);
+      panner.pan.linearRampToValueAtTime(pan * 0.84, now + endOffset);
+      panner.connect(this.sfxGain);
+    }
+    const dest: AudioNode = panner ?? this.sfxGain;
+
+    // Layer 1: Tire & wind shear Doppler whoosh (+ wet-road spray lift)
+    if (this.pinkBuffer) {
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.pinkBuffer;
+
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      const startHz = isOncoming ? 560 : 340;
+      const peakHz = (isOncoming ? 980 : 590) + wet * 240;
+      const endHz = isOncoming ? 250 : 200;
+      bp.frequency.setValueAtTime(startHz * (opts.isCockpit ? 0.82 : 1), now);
+      bp.frequency.exponentialRampToValueAtTime(
+        peakHz * (opts.isCockpit ? 0.84 : 1),
+        now + peakOffset,
+      );
+      bp.frequency.exponentialRampToValueAtTime(
+        endHz * (opts.isCockpit ? 0.8 : 1),
+        now + endOffset,
+      );
+      bp.Q.setValueAtTime(1.25, now);
+      bp.Q.linearRampToValueAtTime(1.85, now + peakOffset);
+      bp.Q.linearRampToValueAtTime(1.15, now + endOffset);
+
+      const ng = ctx.createGain();
+      const peakGain = amp * (0.34 + wet * 0.14);
+      ng.gain.setValueAtTime(0.0001, now);
+      ng.gain.exponentialRampToValueAtTime(peakGain, now + peakOffset);
+      ng.gain.exponentialRampToValueAtTime(0.0001, now + endOffset);
+
+      noise.connect(bp);
+      bp.connect(ng);
+      ng.connect(dest);
+      noise.start(now, Math.random() * 1.4, endOffset + 0.05);
+      noise.stop(now + endOffset + 0.06);
+    }
+
+    // Layer 2: Low Doppler-shifted engine / tire rumble
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    const fStart = isOncoming ? 148 : 108;
+    const fPeak = isOncoming ? 132 : 96;
+    const fEnd = isOncoming ? 72 : 66;
+    osc.frequency.setValueAtTime(fStart, now);
+    osc.frequency.exponentialRampToValueAtTime(fPeak, now + peakOffset);
+    osc.frequency.exponentialRampToValueAtTime(fEnd, now + endOffset);
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(opts.isCockpit ? 280 : 420, now);
+
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.0001, now);
+    og.gain.exponentialRampToValueAtTime(amp * 0.19, now + peakOffset);
+    og.gain.exponentialRampToValueAtTime(0.0001, now + endOffset);
+
+    osc.connect(lp);
+    lp.connect(og);
+    og.connect(dest);
+    osc.start(now);
+    osc.stop(now + endOffset + 0.04);
+
+    if (panner) {
+      osc.onended = () => panner.disconnect();
+    }
   }
 
   /** Layered low thump + brief metallic guardrail scrape on collision (cooldown-gated). */
