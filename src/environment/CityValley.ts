@@ -259,25 +259,35 @@ interface CityTileRecord {
  * - Streets, buildings, and red aviation beacons live inside the exact same rigid tile group.
  * - East alpine peak arc stays strictly inside the East (+X) hemisphere and planted on the ground.
  */
-const MOUNTAIN_SLOPE_DY_DX = 0.244;
+const MOUNTAIN_SLOPE_DY_DX = 0.14;
 
 /**
  * Single continuous dark granite mountainside backing ALL switchback terraces seamlessly
- * along `worldY = worldX * 0.244 - 9`, dropping directly into the city floor at x = -240 m.
+ * along `worldY = worldX * 0.14 - 1.2` (matching RoadSpline's exact identity dy/dx === 0.14!),
+ * then plunging straight down into the glowing city floor West of x = -12 m.
  */
 function buildContinuousMountainSlopeGeometry(): THREE.BufferGeometry {
-  const xMin = -245;
-  const xMax = 680;
-  const zHalf = 920;
+  const xDrop = -150;
+  const yDrop = -76;
+  const xEdge = -11;
+  const yEdge = xEdge * MOUNTAIN_SLOPE_DY_DX - 1.2;
+  const xMax = 920;
+  const yMax = xMax * MOUNTAIN_SLOPE_DY_DX - 1.2;
+  const zHalf = 1100;
   const positions = new Float32Array([
-    xMin, xMin * MOUNTAIN_SLOPE_DY_DX - 14.5, -zHalf,
-    xMax, xMax * MOUNTAIN_SLOPE_DY_DX - 14.5, -zHalf,
-    xMin, xMin * MOUNTAIN_SLOPE_DY_DX - 14.5, zHalf,
-    xMax, xMax * MOUNTAIN_SLOPE_DY_DX - 14.5, zHalf,
+    xDrop, yDrop, -zHalf,
+    xEdge, yEdge, -zHalf,
+    xMax, yMax, -zHalf,
+    xDrop, yDrop, zHalf,
+    xEdge, yEdge, zHalf,
+    xMax, yMax, zHalf,
   ]);
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geo.setIndex([0, 2, 1, 1, 2, 3]);
+  geo.setIndex([
+    0, 3, 1, 1, 3, 4, // Steep West cliff drop into the glowing city floor
+    1, 4, 2, 2, 4, 5, // Continuous East mountainside hugging every switchback road to ~1.2 m!
+  ]);
   geo.computeVertexNormals();
   return geo;
 }

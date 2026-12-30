@@ -24,11 +24,14 @@ describe('Mountain Pass scenery spline & terrain', () => {
     expect(a2.x - a0.x).toBeGreaterThan(112);
     expect(a4.x - a2.x).toBeGreaterThan(112);
 
-    // Monotonic mountain climb (+Y increases across every segment)
+    // Monotonic mountain climb (+Y increases across every segment) AND stays coplanar with y = x * 0.14!
     expect(a1.y).toBeGreaterThan(a0.y + 4);
     expect(a2.y).toBeGreaterThan(a1.y + 8);
-    expect(a3.y).toBeGreaterThan(a2.y + 8);
+    expect(a3.y).toBeGreaterThan(a2.y + 4);
     expect(a4.y).toBeGreaterThan(a3.y + 8);
+    for (const a of [a0, a1, a2, a3, a4]) {
+      expect(Math.abs(a.y - a.x * 0.14)).toBeLessThan(0.01);
+    }
   });
 
   it('places steep mountain cliff on East (+X) and deep city valley drop-off on West (-X) on both switchback directions', () => {
@@ -46,8 +49,8 @@ describe('Mountain Pass scenery spline & terrain', () => {
 
     const mountainY = sampleMountainTerrainOffsetY(18, 120, DEFAULT_WORLD_SEED, 1);
     const valleyY = sampleMountainTerrainOffsetY(40, 120, DEFAULT_WORLD_SEED, 0);
-    expect(mountainY).toBeGreaterThan(3);
-    expect(valleyY).toBeLessThan(-8);
+    expect(mountainY).toBeGreaterThan(2);
+    expect(valleyY).toBeLessThan(-5);
   });
 
   it('keeps city tile worldCellX & tall/low-rise identities invariant when switching lanes across x=0', () => {

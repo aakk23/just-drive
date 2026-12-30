@@ -178,11 +178,10 @@ export class RoadSpline {
       return 0;
     }
     if (this.scenery === 'mountain_pass') {
-      // Calm launch near spawn, then real alpine pass ascent (~7.2% grade, like Stelvio Pass)
-      // so every upper switchback looks cleanly OVER the lower mountain terrace & city skyline!
-      const launch = smoothstep(s / 90);
-      const wave = 0.072 + Math.sin(s * 0.0045) * 0.005;
-      return wave * launch;
+      // Exact coplanar mountain slope identity: grade = -sin(yaw) * 0.14 => dy/dx === 0.14 forever!
+      // Keeps every straight overlook calm & flat while climbing smoothly along Eastbound hairpins,
+      // matching mountainSlopeMesh to sub-meter accuracy with ZERO floating gaps or clipping roads.
+      return 0;
     }
     const f = s / this.segmentLength;
     const k0 = Math.floor(f);
@@ -200,12 +199,19 @@ export class RoadSpline {
     // Midpoint (RK2) integration for crisp geometric accuracy across curves.
     const sMid = state.s + ds * 0.5;
     const kMid = this.curvatureAt(sMid);
-    const gMid = this.gradeAt(sMid);
     const yawMid = state.yaw + kMid * (ds * 0.5);
 
     const nextS = state.s + ds;
-    const nextYaw = state.yaw + this.curvatureAt(sMid) * ds;
-    const nextGrade = this.gradeAt(nextS);
+    const nextYaw = state.yaw + kMid * ds;
+    // On Mountain Pass, enforce exact y(s) = x(s) * 0.14 so every switchback sits on ONE true mountain face!
+    const gMid =
+      this.scenery === 'mountain_pass'
+        ? -Math.sin(yawMid) * 0.14
+        : this.gradeAt(sMid);
+    const nextGrade =
+      this.scenery === 'mountain_pass'
+        ? -Math.sin(nextYaw) * 0.14
+        : this.gradeAt(nextS);
 
     // Forward vector in XZ for yaw around +Y: (-sin(yaw), -cos(yaw))
     return {

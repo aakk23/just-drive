@@ -72,12 +72,13 @@ export function sampleMountainTerrainOffsetY(
     Math.sin(s * 0.023 + d * 0.08 + seedPhase) * 1.4 +
     Math.cos(s * 0.051 - d * 0.11 + seedPhase * 0.6) * 0.7;
 
-  // East side (+X): rises smoothly up the mountain slope (~0.244 grade, max ~+14.5 m at 58 m —
-  // strictly BELOW the next upper switchback terrace at +27 m so it NEVER blocks the city view!).
-  const cliffY = d * 0.245 + smooth01(t / 0.35) * rockNoise;
+  // East side (+X): rises strictly along the exact 0.14 mountain slope (+ subtle rock texture)
+  // so NO cliff flank ever clips through the next upper switchback terrace!
+  const cliffY = d * 0.14 + Math.max(0, 1 - t) * 0.4 + smooth01(t / 0.35) * rockNoise * 0.65;
 
-  // West side (-X): descends smoothly down the mountain slope (~-0.25 grade) toward the city valley.
-  const dropY = -d * 0.265 + smooth01(t / 0.35) * (rockNoise * 0.45);
+  // West side (-X): descends gently along the exact -0.14 mountain slope (stays cleanly above
+  // mountainSlopeMesh on upper terraces and drops into the glowing city valley!).
+  const dropY = -d * 0.145 + smooth01(t / 0.35) * (rockNoise * 0.3);
 
   return dropY + (cliffY - dropY) * cliffBlend;
 }
@@ -415,7 +416,7 @@ export function buildRoadSegmentData(
           if (edgeCliff < 0.72) {
             const skirtOff = side * HALF_TOTAL;
             const skirtOutNorm = tmp.copy(rVec).multiplyScalar(side).clone();
-            const wallDepth = -2.2;
+            const wallDepth = -1.5;
             pushQuad(
               railPos, railNorm, railIdx,
               tmp.copy(cVec).addScaledVector(rVec, skirtOff).addScaledVector(uVec, wallDepth).clone(),
