@@ -115,13 +115,15 @@ export class VehicleDynamics {
     return this.lastTelemetry;
   }
 
-  reset(): void {
+  reset(preserveDistance = false): void {
     this.steerNormalized = 0;
     this.gear = 1;
     this.rpm = this.config.idleRpm;
     this.isReversing = false;
     this.shiftCooldown = 0;
-    this.distanceMeters = 0;
+    if (!preserveDistance) {
+      this.distanceMeters = 0;
+    }
     this.prevCompressions.fill(0);
     this.filteredCompVel.fill(0);
     this.wheelSpinAngles.fill(0);

@@ -82,7 +82,7 @@ export class GameEngine {
       onToggleCamera: () => this.toggleCamera(),
       onToggleHeadlights: () => this.toggleHeadlights(),
       onTogglePause: () => this.togglePause(),
-      onResetVehicle: () => this.resetVehicle(),
+      onResetVehicle: () => this.resetVehicleToNearestRoad(),
     });
 
     this.gameLoop = new GameLoop({
@@ -342,6 +342,36 @@ export class GameEngine {
     this.uiCallbacks.onPausedChange(this.userPaused);
   }
 
+  /** Recovers the car onto the nearest road lane while keeping run progress & traffic intact. */
+  resetVehicleToNearestRoad(): void {
+    if (!this.physicsWorld.isReady) {
+      return;
+    }
+    this.inputManager.clearAll();
+    const currentPos =
+      this.physicsWorld.getChassisState()?.position ??
+      this.currTelemetry?.position ?? { x: 0, y: 0, z: 0 };
+    const spawn = this.sceneManager.worldStreamer.findNearestRoadSpawn(currentPos);
+    this.sceneManager.trafficManager.clearNear(spawn.position, 20);
+    this.physicsWorld.syncTrafficColliders(this.sceneManager.trafficManager.getColliderTargets());
+    this.physicsWorld.resetVehicleTo(spawn);
+    this.vehicleDynamics.reset(true);
+    this.cameraManager.reset();
+    this.gameLoop.resetClock();
+    this.prevSpeedMs = 0;
+
+    const zeroInput = { throttle: 0, brake: 0, steering: 0, handbrake: 0 };
+    const snap = this.vehicleDynamics.update(this.gameLoop.fixedDt, zeroInput, this.physicsWorld);
+    this.prevTelemetry = snap;
+    this.currTelemetry = snap;
+    if (snap) {
+      this.updatePhysicsDiagnostics(snap);
+      this.sceneManager.syncVehicle(snap, performance.now(), snap, 1);
+    }
+    this.updateWorldDiagnostics();
+  }
+
+  /** Full reset back to the starting point (used for Start Menu & scenery switches). */
   resetVehicle(): void {
     if (!this.physicsWorld.isReady) {
       return;

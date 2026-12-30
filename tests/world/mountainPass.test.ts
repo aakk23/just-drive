@@ -72,4 +72,21 @@ describe('Mountain Pass scenery spline & terrain', () => {
     expect(centerLine).toEqual(rightLane);
     expect(rightLane.filter((t) => t.isTall).length).toBe(2);
   });
+
+  it('aligns recovery spawn tangent on 180-degree hairpins and climbing grades', () => {
+    const spline = new RoadSpline(DEFAULT_WORLD_SEED, 'mountain_pass');
+    // Sample mid-hairpin (seg 1, frame 40) and Southbound exit (seg 2, frame 10).
+    const hairpinFrame = spline.sampleSegmentFrames(1)[40]!;
+    const southFrame = spline.sampleSegmentFrames(2)[10]!;
+
+    for (const f of [hairpinFrame, southFrame]) {
+      const sp = spline.frameToSpawnPoint(f, 1.8);
+      const q = sp.rotation;
+      const fx = -2 * (q.x * q.z + q.w * q.y);
+      const fy = -2 * (q.y * q.z - q.w * q.x);
+      const fz = -(1 - 2 * (q.x * q.x + q.y * q.y));
+      const dot = fx * f.tangent.x + fy * f.tangent.y + fz * f.tangent.z;
+      expect(dot).toBeGreaterThan(0.99999);
+    }
+  });
 });

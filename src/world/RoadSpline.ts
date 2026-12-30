@@ -339,22 +339,43 @@ export class RoadSpline {
   }
 
   /**
-   * Computes the initial vehicle spawn frame in the right-hand lane near `s = 12 m`.
-   * Equilibrium ride height `0.61 m` ensures immediate 4/4 wheel contact on load and reset.
+   * Builds a grounded, tangent-aligned vehicle spawn frame on the given road frame.
+   * Equilibrium ride height `0.61 m` ensures immediate 4/4 wheel contact on load and recovery.
    */
-  getSpawnPoint(): RoadSpawnPoint {
-    const frames = this.sampleSegmentFrames(0);
-    const frame = frames[5] ?? frames[0]!; // s ≈ 12.5 m
-    const laneOffset = 1.8; // center of right lane
+  frameToSpawnPoint(frame: RoadFrame, laneOffset = 1.8): RoadSpawnPoint {
     const rideHeight = 0.61;
+    const pitch = Math.atan(frame.grade);
+    const halfYaw = frame.yaw * 0.5;
+    const halfPitch = pitch * 0.5;
+    const cy = Math.cos(halfYaw);
+    const sy = Math.sin(halfYaw);
+    const cx = Math.cos(halfPitch);
+    const sx = Math.sin(halfPitch);
+
     return {
       position: {
         x: frame.position.x + frame.right.x * laneOffset + frame.up.x * rideHeight,
         y: frame.position.y + frame.right.y * laneOffset + frame.up.y * rideHeight,
         z: frame.position.z + frame.right.z * laneOffset + frame.up.z * rideHeight,
       },
-      rotation: { x: 0, y: 0, z: 0, w: 1 },
+      // Intrinsic YXZ rotation: yaw around +Y, then pitch around local +X.
+      rotation: {
+        x: cy * sx,
+        y: sy * cx,
+        z: -sy * sx,
+        w: cy * cx,
+      },
       tangent: { ...frame.tangent },
     };
+  }
+
+  /**
+   * Computes the initial vehicle spawn frame in the right-hand lane near `s = 12 m`.
+   * Equilibrium ride height `0.61 m` ensures immediate 4/4 wheel contact on load and reset.
+   */
+  getSpawnPoint(): RoadSpawnPoint {
+    const frames = this.sampleSegmentFrames(0);
+    const frame = frames[5] ?? frames[0]!; // s ≈ 12.5 m
+    return this.frameToSpawnPoint(frame, 1.8);
   }
 }

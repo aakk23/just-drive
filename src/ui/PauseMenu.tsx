@@ -284,7 +284,7 @@ export function PauseMenu({ engineRef }: PauseMenuProps) {
               type="button"
               className="pause-btn-ghost"
               onClick={() => {
-                engine?.resetVehicle();
+                engine?.resetVehicleToNearestRoad();
                 engine?.setPaused(false);
               }}
               data-testid="pause-btn-reset"

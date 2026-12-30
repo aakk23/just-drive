@@ -67,6 +67,22 @@ describe('RoadSpline (endless deterministic C1/C2 highway)', () => {
     const dist = Math.hypot(a.position.x - b.position.x, a.position.z - b.position.z);
     expect(dist).toBeGreaterThan(50);
   });
+
+  it('aligns frameToSpawnPoint forward (-Z) vector with road tangent on curves and slopes', () => {
+    const spline = new RoadSpline(20261225);
+    const frames = spline.sampleSegmentFrames(3);
+    const testFrames = [frames[0]!, frames[25]!, frames[55]!, frames[80]!];
+    for (const f of testFrames) {
+      const sp = spline.frameToSpawnPoint(f, 1.8);
+      const q = sp.rotation;
+      // Rotate local forward (0, 0, -1) by unit quaternion q.
+      const fx = -2 * (q.x * q.z + q.w * q.y);
+      const fy = -2 * (q.y * q.z - q.w * q.x);
+      const fz = -(1 - 2 * (q.x * q.x + q.y * q.y));
+      const dot = fx * f.tangent.x + fy * f.tangent.y + fz * f.tangent.z;
+      expect(dot).toBeGreaterThan(0.99999);
+    }
+  });
 });
 
 describe('ObjectPool', () => {

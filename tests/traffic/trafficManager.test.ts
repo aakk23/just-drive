@@ -143,4 +143,26 @@ describe('TrafficManager (rare spline-following ambient traffic)', () => {
 
     tm.dispose();
   });
+
+  it('clears traffic cars inside recovery radius while keeping distant cars', () => {
+    const spline = new RoadSpline(20261225);
+    const rebaser = new OriginRebaser();
+    const tm = new TrafficManager(spline, rebaser, 20261225);
+
+    tm.update(0.1, 1, { x: 0, y: 0, z: 0 });
+    expect(tm.count).toBeGreaterThanOrEqual(1);
+    const firstMesh = tm.group.children[0]!;
+    const nearPos = { x: firstMesh.position.x + 2, y: firstMesh.position.y, z: firstMesh.position.z - 2 };
+    const beforeCount = tm.count;
+
+    // Far away point clears nothing.
+    tm.clearNear({ x: nearPos.x + 500, y: nearPos.y, z: nearPos.z + 500 }, 20);
+    expect(tm.count).toBe(beforeCount);
+
+    // Near point clears the colliding vehicle so player never respawns inside traffic.
+    tm.clearNear(nearPos, 20);
+    expect(tm.count).toBeLessThan(beforeCount);
+
+    tm.dispose();
+  });
 });

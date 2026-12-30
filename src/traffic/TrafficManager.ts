@@ -453,6 +453,21 @@ export class TrafficManager {
     }
   }
 
+  clearNear(localPos: Vec3, radiusM = 20): void {
+    const rSq = radiusM * radiusM;
+    for (let i = this.active.length - 1; i >= 0; i -= 1) {
+      const entry = this.active[i]!;
+      const p = entry.mesh.position;
+      const dx = p.x - localPos.x;
+      const dy = p.y - localPos.y;
+      const dz = p.z - localPos.z;
+      if (Math.abs(dy) < 6 && dx * dx + dz * dz <= rSq) {
+        this.group.remove(entry.mesh);
+        this.active.splice(i, 1);
+      }
+    }
+  }
+
   reset(): void {
     for (const entry of this.active) {
       this.group.remove(entry.mesh);

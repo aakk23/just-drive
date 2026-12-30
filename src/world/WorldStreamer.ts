@@ -151,6 +151,43 @@ export class WorldStreamer {
     return this.spline.getSpawnPoint();
   }
 
+  /**
+   * Finds the closest road frame across all active segments in local (rebased) coordinates
+   * and returns a grounded, lane-centered, tangent-aligned spawn point.
+   * On Mountain Pass, vertical distance is weighted so recovery stays on the matching terrace.
+   */
+  findNearestRoadSpawn(localPlayerPos: Vec3): RoadSpawnPoint {
+    const isMountain = this.spline.getScenery() === 'mountain_pass';
+    const indices = this.active.size > 0 ? [...this.active.keys()] : [this.currentSegmentIndex];
+
+    let bestFrame = this.spline.sampleSegmentFrames(this.currentSegmentIndex)[0]!;
+    let bestDistSq = Infinity;
+
+    for (const idx of indices) {
+      const frames = this.spline.sampleSegmentFrames(idx);
+      for (const frame of frames) {
+        const local = this.rebaser.toLocal(frame.position);
+        const dx = localPlayerPos.x - local.x;
+        const dy = localPlayerPos.y - local.y;
+        const dz = localPlayerPos.z - local.z;
+        const d2 = isMountain ? dx * dx + dz * dz + dy * dy * 4 : dx * dx + dz * dz;
+        if (d2 < bestDistSq) {
+          bestDistSq = d2;
+          bestFrame = frame;
+        }
+      }
+    }
+
+    const logicalSpawn = this.spline.frameToSpawnPoint(bestFrame, 1.8);
+    const localPos = this.rebaser.toLocal(logicalSpawn.position);
+    this.update(localPos);
+    return {
+      position: localPos,
+      rotation: logicalSpawn.rotation,
+      tangent: logicalSpawn.tangent,
+    };
+  }
+
   attachColliderBridge(bridge: WorldColliderBridge): void {
     this.colliderBridge = bridge;
     const scenery = this.spline.getScenery();
