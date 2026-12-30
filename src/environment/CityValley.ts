@@ -271,9 +271,9 @@ function buildContinuousMountainSlopeGeometry(): THREE.BufferGeometry {
   const yDrop = -76;
   const xEdge = -11;
   const yEdge = xEdge * MOUNTAIN_SLOPE_DY_DX - 1.2;
-  const xMax = 920;
+  const xMax = 1400;
   const yMax = xMax * MOUNTAIN_SLOPE_DY_DX - 1.2;
-  const zHalf = 1100;
+  const zHalf = 1900;
   const positions = new Float32Array([
     xDrop, yDrop, -zHalf,
     xEdge, yEdge, -zHalf,
@@ -348,11 +348,11 @@ export class CityValley {
 
     const tallBp = buildCityTileBlueprint();
 
-    // Rigid 3×4 grid spanning West (-X) across North-West through South-West.
+    // Rigid 4×6 grid spanning West (-X) across North-West through South-West (~1.36 × 2.04 km).
     // worldCellX <= -1 (x <= -120 m): glowing city streets + skyscrapers + beacons.
     // worldCellX >= 0  (x >= -120 m): solid dark mountain bedrock (NO floating ridge over city streets!).
-    for (let gx = -2; gx <= 0; gx += 1) {
-      for (let gz = -2; gz <= 1; gz += 1) {
+    for (let gx = -3; gx <= 0; gx += 1) {
+      for (let gz = -3; gz <= 2; gz += 1) {
         const tileGroup = new THREE.Group();
         const cityGround = new THREE.Mesh(planeGeo, planeMat);
         const rockGround = new THREE.Mesh(planeGeo, rockGroundMat);

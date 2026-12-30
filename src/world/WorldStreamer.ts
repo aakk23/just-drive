@@ -83,7 +83,7 @@ function extractForestObstacles(forestData: ForestPlacementData): StaticObstacle
 
 /**
  * Coordinates the endless seeded forest highway:
- * - Streams 5 segments ahead and 2 behind (`8` active = `1.6 km`).
+ * - Streams 9 segments ahead and 5 behind (`15` active = `3.0 km`).
  * - Recycles RoadSegment containers through ObjectPool.
  * - Triggers atomic OriginRebaser shifts to keep coordinates near `(0, 0, 0)` forever.
  */

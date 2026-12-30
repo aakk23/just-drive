@@ -56,9 +56,9 @@ export const SCENERY_OPTIONS: ReadonlyArray<{ id: SceneryId; label: string }> = 
 ];
 
 export const SEGMENT_LENGTH_M = 200;
-export const SEGMENTS_AHEAD = 5;
-export const SEGMENTS_BEHIND = 2;
-export const ACTIVE_SEGMENT_COUNT = SEGMENTS_AHEAD + 1 + SEGMENTS_BEHIND; // 8 segments = 1.6 km
+export const SEGMENTS_AHEAD = 9;
+export const SEGMENTS_BEHIND = 5;
+export const ACTIVE_SEGMENT_COUNT = SEGMENTS_AHEAD + 1 + SEGMENTS_BEHIND; // 15 segments = 3.0 km
 
 export const ROAD_WIDTH_M = 12.0;
 export const LANE_WIDTH_M = 3.6;

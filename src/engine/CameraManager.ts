@@ -39,8 +39,9 @@ export class CameraManager {
 
   constructor(aspect: number) {
     // PRD §6.11: FOV range 70–80 degrees; near 0.05 prevents steering-wheel clipping;
-    // far 980 keeps distant sky dome (r=760), starfield (r=710), moon (d=620), and full city valley unclipped.
-    this.camera = new THREE.PerspectiveCamera(72, Math.max(aspect, 0.1), 0.05, 980);
+    // far 1800 keeps extended road streaming (1.8 km ahead), sky dome (r=760), starfield (r=710),
+    // moon (d=620), and full city valley unclipped with zero visible cutoff edge.
+    this.camera = new THREE.PerspectiveCamera(72, Math.max(aspect, 0.1), 0.05, 1800);
   }
 
   getMode(): CameraMode {

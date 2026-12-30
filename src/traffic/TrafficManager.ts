@@ -90,8 +90,8 @@ const TRAFFIC_MODEL_SPECS: readonly TrafficModelSpec[] = [
 const MAX_TRAFFIC_VEHICLES = 3; // PRD §5.5: rare ambient encounters (0–3 visible)
 const MIN_SPAWN_GAP_S = 240;
 const MAX_SPAWN_GAP_S = 480;
-const DESPAWN_BEHIND_M = 140;
-const DESPAWN_AHEAD_M = 950;
+const DESPAWN_BEHIND_M = 360;
+const DESPAWN_AHEAD_M = 1300;
 const TRAFFIC_BODY_CENTER_OFFSET_Y = 0.66;
 
 function wrapAngleRad(a: number): number {
@@ -401,7 +401,7 @@ export class TrafficManager {
       }
     }
 
-    if (this.active.length < MAX_TRAFFIC_VEHICLES && playerApproxS + 260 >= this.nextSpawnAheadS) {
+    if (this.active.length < MAX_TRAFFIC_VEHICLES && playerApproxS + 520 >= this.nextSpawnAheadS) {
       const direction: 1 | -1 = this.rand() < 0.62 ? -1 : 1;
       const laneOffset = direction === -1 ? -LANE_WIDTH_M * 0.5 : LANE_WIDTH_M * 0.5;
       const isMountain = this.spline.getScenery() === 'mountain_pass';
@@ -412,7 +412,7 @@ export class TrafficManager {
         : direction === -1
           ? 20 + this.rand() * 8
           : 21 + this.rand() * 5;
-      const spawnS = Math.max(playerApproxS + 220, this.nextSpawnAheadS);
+      const spawnS = Math.max(playerApproxS + 460, this.nextSpawnAheadS);
 
       const state: TrafficVehicleState = {
         id: this.nextId++,
