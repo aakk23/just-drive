@@ -46,6 +46,17 @@ export function AccountMenu() {
   const displayLabel = getSafeDisplayNickname(nickname, true);
   const masked = maskEmail(user.email);
 
+  const stateLabel =
+    accountState === 'offline_authenticated' || syncStatus.state === 'offline'
+      ? 'Offline'
+      : syncStatus.state === 'syncing'
+        ? 'Syncing…'
+        : syncStatus.state === 'error'
+          ? 'Error'
+          : syncStatus.pendingCount > 0
+            ? `${syncStatus.pendingCount} pending`
+            : 'Synced';
+
   const handleSaveNickname = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
@@ -63,17 +74,6 @@ export function AccountMenu() {
     }
   };
 
-  const stateLabel =
-    accountState === 'offline_authenticated' || syncStatus.state === 'offline'
-      ? 'Offline'
-      : syncStatus.state === 'syncing'
-        ? 'Syncing…'
-        : syncStatus.state === 'error'
-          ? 'Sync Error'
-          : syncStatus.pendingCount > 0
-            ? `${syncStatus.pendingCount} pending`
-            : 'Synced';
-
   const handleDelete = async () => {
     setBusy(true);
     setError(null);
@@ -87,15 +87,33 @@ export function AccountMenu() {
     }
   };
 
+  const syncDotClass =
+    accountState === 'offline_authenticated' || syncStatus.state === 'offline'
+      ? 'account-dot-offline'
+      : syncStatus.state === 'syncing'
+        ? 'account-dot-syncing'
+        : syncStatus.state === 'error'
+          ? 'account-dot-error'
+          : 'account-dot-synced';
+
   return (
-    <div className="auth-backdrop" role="dialog" aria-modal="true" aria-label="Account" data-testid="account-menu">
-      <div className="auth-card">
-        <div className="auth-head">
+    <div
+      className="auth-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Account"
+      data-testid="account-menu"
+    >
+      <div className="bento-tile auth-card">
+        <header className="auth-head">
           <div>
-            <h2 className="auth-title" data-testid="account-nickname-display">{displayLabel}</h2>
+            <span className="bento-kicker">Driver Profile</span>
+            <h2 className="auth-display-name" data-testid="account-nickname-display">
+              {displayLabel}
+            </h2>
             {masked && (
-              <p className="auth-sub" data-testid="account-email-masked">
-                Private account: {masked}
+              <p className="auth-masked-email" data-testid="account-email-masked">
+                {masked}
               </p>
             )}
           </div>
@@ -113,12 +131,14 @@ export function AccountMenu() {
           >
             <CloseIcon size={15} />
           </button>
-        </div>
+        </header>
+
+        <div className="jd-lightbar-line auth-lightbar-left" aria-hidden="true" />
 
         {!nickEditing ? (
-          <div className="auth-nick-row">
-            <span className="auth-sync-label">
-              {nickSaved ? 'Nickname saved' : 'In-game nickname'}
+          <div className="auth-surface-row">
+            <span className="bento-kicker">
+              {nickSaved ? 'Nickname Saved' : 'In-Game Nickname'}
             </span>
             <button
               type="button"
@@ -131,7 +151,7 @@ export function AccountMenu() {
               }}
               data-testid="account-edit-nickname"
             >
-              {nickname ? 'Change' : 'Set Nickname'}
+              {nickname ? 'Change' : 'Set'}
             </button>
           </div>
         ) : (
@@ -139,7 +159,7 @@ export function AccountMenu() {
             <input
               type="text"
               maxLength={MAX_NICKNAME_LEN}
-              placeholder="Choose a nickname"
+              placeholder="Choose nickname"
               value={nickInput}
               onChange={(e) => setNickInput(e.target.value)}
               disabled={busy}
@@ -148,7 +168,7 @@ export function AccountMenu() {
             />
             <button
               type="submit"
-              className="auth-btn-primary"
+              className="auth-btn-accent auth-btn-sm"
               disabled={busy}
               data-testid="account-nickname-save"
             >
@@ -156,7 +176,7 @@ export function AccountMenu() {
             </button>
             <button
               type="button"
-              className="auth-btn-ghost"
+              className="auth-btn-ghost auth-btn-sm"
               onClick={() => {
                 setNickEditing(false);
                 setError(null);
@@ -174,20 +194,21 @@ export function AccountMenu() {
             <strong>{formatDistanceKm(records.totalDistanceMeters)}</strong>
           </div>
           <div>
-            <span>Best Drive</span>
+            <span>Best</span>
             <strong>{formatDistanceKm(records.bestRunMeters)}</strong>
           </div>
           <div>
-            <span>Sessions</span>
+            <span>Drives</span>
             <strong>{records.totalDrives}</strong>
           </div>
         </div>
 
-        <div className="auth-sync-row">
-          <div>
-            <span className="auth-sync-label">Cloud Status</span>
+        <div className="auth-surface-row">
+          <span className="auth-sync-state">
+            <span className={`account-dot ${syncDotClass}`} aria-hidden="true" />
+            <span className="bento-kicker">Cloud</span>
             <strong>{stateLabel}</strong>
-          </div>
+          </span>
           <span className="auth-sync-time">{formatSyncTime(syncStatus.lastSyncedAt)}</span>
         </div>
 
@@ -199,7 +220,7 @@ export function AccountMenu() {
           <div className="auth-actions">
             <button
               type="button"
-              className="auth-btn-primary"
+              className="auth-btn-accent"
               onClick={() => void syncNow()}
               disabled={busy || syncStatus.state === 'syncing'}
               data-testid="account-sync-now"
@@ -217,8 +238,7 @@ export function AccountMenu() {
             </button>
             <button
               type="button"
-              className="auth-btn-ghost auth-btn-full"
-              style={{ gridColumn: '1 / -1' }}
+              className="auth-btn-ghost auth-btn-span"
               onClick={() => {
                 closeAccountMenu();
                 useGameStore.getState().setStatsOpen(true);
@@ -226,11 +246,11 @@ export function AccountMenu() {
               disabled={busy}
               data-testid="account-open-stats"
             >
-              View Full Driver Stats
+              Driver Stats
             </button>
             <button
               type="button"
-              className="auth-btn-danger-ghost"
+              className="auth-btn-danger-ghost auth-btn-span"
               onClick={() => setConfirmDelete(true)}
               disabled={busy}
               data-testid="account-delete-open"
@@ -241,7 +261,7 @@ export function AccountMenu() {
         ) : (
           <div className="auth-delete-box" data-testid="account-delete-confirm">
             <p>
-              This permanently deletes your cloud profile, sessions, and authentication identity.
+              Permanently deletes your cloud profile, sessions, metrics, and sign-in identity.
             </p>
             <label className="auth-check">
               <input
@@ -249,12 +269,12 @@ export function AccountMenu() {
                 checked={retainLocal}
                 onChange={(e) => setRetainLocal(e.target.checked)}
               />
-              <span>Keep a local guest copy of my progress on this device</span>
+              <span>Keep local guest progress on this device</span>
             </label>
             <div className="auth-row">
               <button
                 type="button"
-                className="auth-btn-ghost"
+                className="auth-btn-ghost auth-btn-sm"
                 onClick={() => setConfirmDelete(false)}
                 disabled={busy}
               >
@@ -262,7 +282,7 @@ export function AccountMenu() {
               </button>
               <button
                 type="button"
-                className="auth-btn-danger"
+                className="auth-btn-danger auth-btn-sm"
                 onClick={() => void handleDelete()}
                 disabled={busy}
                 data-testid="account-delete-submit"

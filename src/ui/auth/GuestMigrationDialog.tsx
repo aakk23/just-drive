@@ -21,18 +21,31 @@ export function GuestMigrationDialog() {
       aria-label="Import guest progress"
       data-testid="guest-migration-dialog"
     >
-      <div className="auth-card">
-        <h2 className="auth-title">Import Local Progress?</h2>
-        <p className="auth-sub">
-          Found <strong>{migrationPrompt.pendingGuestSessions}</strong> guest{' '}
-          {migrationPrompt.pendingGuestSessions === 1 ? 'session' : 'sessions'} (
-          <strong>{migrationPrompt.guestKm.toFixed(2)} km</strong>) saved on this device.
-          Importing merges safely with your account without duplicating distance.
+      <div className="bento-tile auth-card auth-poster-card">
+        <header className="auth-poster-head">
+          <span className="bento-kicker auth-poster-kicker">Guest Progress</span>
+          <h2 className="auth-poster-title">Import Drives</h2>
+          <div className="jd-lightbar-line auth-lightbar" aria-hidden="true" />
+        </header>
+
+        <div className="auth-stats auth-stats-2">
+          <div>
+            <span>Sessions</span>
+            <strong>{migrationPrompt.pendingGuestSessions}</strong>
+          </div>
+          <div>
+            <span>Distance</span>
+            <strong>{migrationPrompt.guestKm.toFixed(2)} km</strong>
+          </div>
+        </div>
+
+        <p className="auth-sub auth-sub-center">
+          Merges safely into your account by unique session ID without duplicating distance.
         </p>
 
         {migrationError && <div className="auth-error">{migrationError}</div>}
 
-        <div className="auth-row">
+        <div className="auth-row auth-row-stretch">
           <button
             type="button"
             className="auth-btn-ghost"
@@ -44,12 +57,12 @@ export function GuestMigrationDialog() {
           </button>
           <button
             type="button"
-            className="auth-btn-primary"
+            className="auth-btn-accent"
             onClick={() => void runGuestMigration()}
             disabled={migrationBusy}
             data-testid="migration-confirm"
           >
-            {migrationBusy ? 'Merging…' : 'Merge Into Account'}
+            {migrationBusy ? 'Merging…' : 'Merge Progress'}
           </button>
         </div>
       </div>

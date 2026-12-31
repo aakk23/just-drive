@@ -58,21 +58,35 @@ export function LoginDialog() {
   };
 
   return (
-    <div className="auth-backdrop" role="dialog" aria-modal="true" aria-label="Sign in" data-testid="login-dialog">
-      <div className="auth-card">
-        <div className="auth-head">
-          <div>
-            <h2 className="auth-title">Sync Your Drives</h2>
-            <p className="auth-sub">Play as a guest anytime, or sign in to back up progress across devices.</p>
-          </div>
-          <button type="button" className="setup-close-btn" onClick={closeLogin} aria-label="Close">
-            <CloseIcon size={15} />
-          </button>
-        </div>
+    <div
+      className="auth-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Sign in"
+      data-testid="login-dialog"
+    >
+      <div className="bento-tile auth-card auth-poster-card">
+        <button
+          type="button"
+          className="setup-close-btn auth-close-corner"
+          onClick={closeLogin}
+          aria-label="Close"
+        >
+          <CloseIcon size={15} />
+        </button>
+
+        <header className="auth-poster-head">
+          <span className="bento-kicker auth-poster-kicker">Cloud Sync</span>
+          <h2 className="auth-poster-title">Sign In</h2>
+          <div className="jd-lightbar-line auth-lightbar" aria-hidden="true" />
+          <p className="auth-sub auth-sub-center">
+            Keep driving as a guest anytime, or back up your progress across devices.
+          </p>
+        </header>
 
         {!configured && (
           <div className="auth-notice" data-testid="auth-unconfigured-notice">
-            Cloud sync is not configured for this build yet. Your progress is saved locally in this browser.
+            Cloud sync is not configured for this build yet. Progress is saved locally.
           </div>
         )}
 
@@ -82,7 +96,7 @@ export function LoginDialog() {
         {step === 'email' ? (
           <form className="auth-form" onSubmit={(e) => void handleSend(e)}>
             <label className="auth-field">
-              <span>Email</span>
+              <span className="bento-kicker">Email Address</span>
               <input
                 type="email"
                 required
@@ -95,28 +109,30 @@ export function LoginDialog() {
             </label>
             <button
               type="submit"
-              className="auth-btn-primary"
+              className="auth-btn-accent auth-btn-full"
               disabled={busy || !configured}
               data-testid="login-send-otp"
             >
-              {busy ? 'Sending…' : 'Send Email Code'}
+              {busy ? 'Sending…' : 'Send Code'}
             </button>
           </form>
         ) : (
           <form className="auth-form" onSubmit={(e) => void handleVerify(e)}>
             <label className="auth-field">
-              <span>6-digit code sent to {email}</span>
+              <span className="bento-kicker">6-Digit Code</span>
               <input
                 type="text"
                 inputMode="numeric"
                 pattern="[0-9]{6}"
                 maxLength={6}
                 required
-                placeholder="123456"
+                placeholder="••••••"
+                className="auth-otp-input"
                 value={code}
                 onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                 disabled={busy}
                 data-testid="login-otp-input"
+                autoFocus
               />
             </label>
             <div className="auth-row">
@@ -130,15 +146,15 @@ export function LoginDialog() {
                 }}
                 disabled={busy}
               >
-                Change Email
+                Back
               </button>
               <button
                 type="submit"
-                className="auth-btn-primary"
+                className="auth-btn-accent"
                 disabled={busy || code.length < 6}
                 data-testid="login-verify-otp"
               >
-                {busy ? 'Verifying…' : 'Verify Code'}
+                {busy ? 'Verifying…' : 'Verify'}
               </button>
             </div>
           </form>
