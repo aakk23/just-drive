@@ -625,17 +625,20 @@ export class GameEngine {
           // Protected distance accounting: only credit legitimate forward spline progress.
           const rawDelta = Math.max(0, telemetry.distanceMeters - this.lastTelemetryMeters);
           this.lastTelemetryMeters = telemetry.distanceMeters;
-          if (!wwResult.suppressDistanceRecords && this.wrongWay.shouldCountDistance()) {
+          const isLegitimateForward =
+            !wwResult.suppressDistanceRecords && this.wrongWay.shouldCountDistance();
+          if (isLegitimateForward) {
             this.validRunMeters += rawDelta;
             this.pendingMapMeters += rawDelta;
           }
 
-          // Track reverse distance & legitimate top speed (exclude encounter lock & physics spikes).
+          // Track reverse distance & legitimate top speed (exclude wrong-way, encounter lock & physics spikes).
           if (!encounterLocked) {
             if (telemetry.forwardSpeedMs < -0.25) {
               this.pendingReverseMeters += Math.abs(telemetry.forwardSpeedMs) * fixedDt;
             }
             if (
+              isLegitimateForward &&
               telemetry.forwardSpeedMs > 0 &&
               telemetry.speedKmh <= 250 &&
               telemetry.speedKmh > this.sessionTopSpeedKmh
