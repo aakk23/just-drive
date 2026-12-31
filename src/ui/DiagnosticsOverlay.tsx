@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { DiagnosticsSnapshot } from '../diagnostics/types.ts';
 import type { GameEngine } from '../engine/GameEngine.ts';
 import { useGameStore } from '../state/gameStore.ts';
+import { CloseIcon } from './Icons.tsx';
 
 interface DiagnosticsOverlayProps {
   engineRef: React.RefObject<GameEngine | null>;
@@ -30,6 +31,7 @@ function statusClass(status: string): string {
 
 export function DiagnosticsOverlay({ engineRef }: DiagnosticsOverlayProps) {
   const open = useGameStore((s) => s.diagnosticsOpen);
+  const toggleDiagnostics = useGameStore((s) => s.toggleDiagnostics);
   const [snapshot, setSnapshot] = useState<DiagnosticsSnapshot | null>(null);
 
   useEffect(() => {
@@ -50,6 +52,18 @@ export function DiagnosticsOverlay({ engineRef }: DiagnosticsOverlayProps) {
 
   return (
     <aside className="diag-panel" aria-label="Diagnostics" data-testid="diagnostics-panel">
+      <div className="diag-topbar">
+        <span className="bento-kicker">Diagnostics</span>
+        <button
+          type="button"
+          className="diag-close-btn"
+          onClick={toggleDiagnostics}
+          aria-label="Close diagnostics"
+          data-testid="diag-close"
+        >
+          <CloseIcon size={14} />
+        </button>
+      </div>
       <section className="diag-section" data-testid="diag-renderer">
         <div className="diag-header">
           <span>1. Renderer (WebGL2)</span>
