@@ -41,6 +41,8 @@ public class ApkUpdaterPlugin extends Plugin {
     private static final String UPDATES_DIR = "apk_updates";
     private static final int CONNECT_TIMEOUT_MS = 15_000;
     private static final int READ_TIMEOUT_MS = 60_000;
+    private static final int MANIFEST_READ_TIMEOUT_MS = 15_000;
+    private static final int MAX_MANIFEST_BYTES = 64 * 1024;
     private static final int MAX_REDIRECTS = 5;
     private static final long PROGRESS_THROTTLE_MS = 120L;
     private static final int BUFFER_BYTES = 32 * 1024;
@@ -117,6 +119,55 @@ public class ApkUpdaterPlugin extends Plugin {
         File dir = getUpdatesDir();
         deleteDirectoryContents(dir);
         call.resolve();
+    }
+
+    /**
+     * Fetches the remote update manifest natively via HttpURLConnection to bypass
+     * Android WebView CORS blocks on GitHub Releases redirects while enforcing our
+     * strict HTTPS + allowlisted host check on every redirect hop.
+     */
+    @PluginMethod
+    public void fetchManifest(PluginCall call) {
+        final String urlStr = call.getString("url", "");
+        if (!isAllowedHttpsUrl(urlStr)) {
+            call.reject("Manifest URL is not permitted.", "INVALID_URL");
+            return;
+        }
+        executor.execute(() -> {
+            HttpURLConnection conn = null;
+            try {
+                conn = openValidatedConnection(urlStr, "application/json, text/plain, */*", MANIFEST_READ_TIMEOUT_MS);
+                int status = conn.getResponseCode();
+                if (status < 200 || status >= 300) {
+                    call.reject("Update server returned HTTP " + status + ".", "HTTP_ERROR");
+                    return;
+                }
+                byte[] buffer = new byte[4096];
+                java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+                int total = 0;
+                try (InputStream in = new BufferedInputStream(conn.getInputStream(), 4096)) {
+                    int read;
+                    while ((read = in.read(buffer)) != -1) {
+                        total += read;
+                        if (total > MAX_MANIFEST_BYTES) {
+                            call.reject("Update manifest exceeded maximum allowed size.", "MANIFEST_TOO_LARGE");
+                            return;
+                        }
+                        baos.write(buffer, 0, read);
+                    }
+                }
+                JSObject ret = new JSObject();
+                ret.put("statusCode", status);
+                ret.put("body", baos.toString("UTF-8"));
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Unable to fetch update manifest: " + e.getMessage(), "NETWORK_ERROR", e);
+            } finally {
+                if (conn != null) {
+                    conn.disconnect();
+                }
+            }
+        });
     }
 
     @PluginMethod
@@ -320,6 +371,18 @@ public class ApkUpdaterPlugin extends Plugin {
     }
 
     private HttpURLConnection openValidatedConnection(String initialUrl) throws IOException {
+        return openValidatedConnection(
+            initialUrl,
+            "application/vnd.android.package-archive, application/octet-stream",
+            READ_TIMEOUT_MS
+        );
+    }
+
+    private HttpURLConnection openValidatedConnection(
+        String initialUrl,
+        String acceptHeader,
+        int readTimeoutMs
+    ) throws IOException {
         String current = initialUrl;
         for (int i = 0; i <= MAX_REDIRECTS; i++) {
             if (!isAllowedHttpsUrl(current)) {
@@ -328,8 +391,9 @@ public class ApkUpdaterPlugin extends Plugin {
             HttpURLConnection conn = (HttpURLConnection) new URL(current).openConnection();
             conn.setInstanceFollowRedirects(false);
             conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
-            conn.setReadTimeout(READ_TIMEOUT_MS);
-            conn.setRequestProperty("Accept", "application/vnd.android.package-archive, application/octet-stream");
+            conn.setReadTimeout(readTimeoutMs);
+            conn.setRequestProperty("Accept", acceptHeader);
+            conn.setRequestProperty("Cache-Control", "no-cache");
             conn.setRequestProperty("User-Agent", "JustDrive-Android-Updater/1.0");
             conn.connect();
 

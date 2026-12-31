@@ -8,6 +8,7 @@ interface ApkUpdaterPluginInterface {
   openInstallPermissionSettings(): Promise<void>;
   cancelDownload(): Promise<{ cancelled: boolean }>;
   cleanupUpdates(): Promise<void>;
+  fetchManifest(options: { url: string }): Promise<{ statusCode: number; body: string }>;
   downloadAndVerify(options: {
     url: string;
     expectedSha256: string;
@@ -54,6 +55,13 @@ export const apkUpdaterBridge = {
   async cleanupUpdates(): Promise<void> {
     if (!isNativeAndroid()) return;
     await nativePlugin.cleanupUpdates().catch(() => {});
+  },
+
+  async fetchManifest(url: string): Promise<{ statusCode: number; body: string }> {
+    if (!isNativeAndroid()) {
+      throw new Error('APK updates are only supported on Android.');
+    }
+    return nativePlugin.fetchManifest({ url });
   },
 
   async downloadAndVerify(options: {

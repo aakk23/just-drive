@@ -15,7 +15,6 @@ import type {
 
 const PREFS_STORAGE_KEY = 'just-drive:android-updater:v1';
 const CHECK_COOLDOWN_MS = 6 * 60 * 60 * 1000; // 6 hours between automatic checks
-const FETCH_TIMEOUT_MS = 10_000;
 
 function loadPrefs(): UpdaterPreferences {
   const defaults: UpdaterPreferences = {
@@ -170,18 +169,13 @@ export const useAndroidUpdaterStore = create<AndroidUpdaterState>((set, get) => 
       }
       set({ installed });
 
-      const controller = new AbortController();
-      const timer = window.setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
       try {
         const manifestUrl = resolveManifestUrl();
-        const res = await fetch(manifestUrl, {
-          cache: 'no-store',
-          signal: controller.signal,
-        });
-        if (!res.ok) {
-          throw new Error(`HTTP ${res.status}`);
+        const response = await apkUpdaterBridge.fetchManifest(manifestUrl);
+        if (response.statusCode < 200 || response.statusCode >= 300) {
+          throw new Error(`HTTP ${response.statusCode}`);
         }
-        const raw = (await res.json()) as unknown;
+        const raw = JSON.parse(response.body) as unknown;
         const parsed = validateUpdateManifest(raw);
         if (!parsed.valid) {
           throw new Error(parsed.error);
@@ -219,19 +213,17 @@ export const useAndroidUpdaterStore = create<AndroidUpdaterState>((set, get) => 
         });
       } catch (err) {
         if (manual) {
+          const detail = err instanceof Error ? err.message : '';
           set({
             status: 'error',
-            errorMessage:
-              err instanceof Error && err.name === 'AbortError'
-                ? 'Update check timed out. Please try again.'
-                : 'Unable to check for updates right now.',
+            errorMessage: detail
+              ? `Unable to check for updates: ${detail}`
+              : 'Unable to check for updates right now.',
           });
         } else {
           // Automatic background checks fail silently so offline play is uninterrupted.
           set({ status: 'idle', errorMessage: null });
         }
-      } finally {
-        window.clearTimeout(timer);
       }
     })();
 
