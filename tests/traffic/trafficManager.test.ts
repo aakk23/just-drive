@@ -256,8 +256,8 @@ describe('TrafficManager (rare spline-following ambient traffic)', () => {
       }
     }
 
-    // Cars are ~4.2 m long, so >= 12 m center-to-center guarantees zero AI-on-AI collisions!
-    expect(minSameLaneGap).toBeGreaterThanOrEqual(12);
+    // Cars are ~4.2 m long, so >= 8 m center-to-center guarantees zero AI-on-AI collisions!
+    expect(minSameLaneGap).toBeGreaterThanOrEqual(8);
     tm.dispose();
   });
 
@@ -581,6 +581,62 @@ describe('TrafficManager (rare spline-following ambient traffic)', () => {
     );
     tm.update(1 / 60, 1, nearPlayer);
     expect(tm.getColliderTargets()[0]!.driveEnabled).toBe(false);
+
+    tm.dispose();
+  });
+
+  it('blinks hazard lights on collided/blocked vehicles and stops them when moving again', () => {
+    const spline = new RoadSpline(20261225);
+    const rebaser = new OriginRebaser();
+    const tm = new TrafficManager(spline, rebaser, 20261225);
+
+    tm.update(0.1, 1, { x: 0, y: 0, z: 0 });
+    const mesh = tm.group.children[0]!;
+    const hazards = mesh.getObjectByName('HazardLights')!;
+    expect(hazards).toBeDefined();
+    expect(hazards.visible).toBe(false);
+
+    const t0 = tm.getColliderTargets()[0]!;
+    // Trigger collision — hazards should actively blink on and off over a ~0.78 s cycle.
+    tm.applyPhysicsStates(
+      [
+        {
+          id: t0.id,
+          position: { x: t0.targetPos.x + 2.4, y: t0.targetPos.y, z: t0.targetPos.z },
+          yaw: t0.targetYaw + 0.5,
+          linearVelocity: { x: 0, y: 0, z: 0 },
+        },
+      ],
+      1 / 60,
+    );
+
+    let sawOn = false;
+    let sawOff = false;
+    for (let i = 0; i < 60; i += 1) {
+      tm.update(1 / 60, 1, { x: 0, y: 0, z: 0 });
+      if (hazards.visible) sawOn = true;
+      else sawOff = true;
+    }
+    expect(sawOn).toBe(true);
+    expect(sawOff).toBe(true);
+
+    // Finish impact + recovery grace and accelerate past 3 m/s — hazards must turn off cleanly.
+    const tCur = tm.getColliderTargets()[0]!;
+    tm.applyPhysicsStates(
+      [
+        {
+          id: tCur.id,
+          position: { x: tCur.targetPos.x, y: tCur.targetPos.y, z: tCur.targetPos.z },
+          yaw: tCur.targetYaw,
+          linearVelocity: { x: tCur.targetVel.x, y: tCur.targetVel.y, z: tCur.targetVel.z },
+        },
+      ],
+      4.0,
+    );
+    for (let i = 0; i < 180; i += 1) {
+      tm.update(1 / 60, 1, { x: 0, y: 0, z: 0 });
+    }
+    expect(hazards.visible).toBe(false);
 
     tm.dispose();
   });

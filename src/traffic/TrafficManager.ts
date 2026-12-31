@@ -140,9 +140,12 @@ const TRAFFIC_MODEL_SPECS: readonly TrafficModelSpec[] = [
 
 const DESPAWN_BEHIND_M = 360;
 const DESPAWN_AHEAD_M = 1300;
-const SAFE_FOLLOW_DIST_M = 38;
-const MIN_GAP_M = 16;
+const SAFE_FOLLOW_DIST_M = 24;
+const MIN_GAP_M = 9.5;
+const PLAYER_TOUCH_HOLD_M = 4.6;
 const MIN_SPAWN_CLEARANCE_M = 48;
+const HAZARD_CYCLE_S = 0.78;
+const HAZARD_ON_S = 0.4;
 const TRAFFIC_BODY_CENTER_OFFSET_Y = 0.66;
 
 function wrapAngleRad(a: number): number {
@@ -172,6 +175,7 @@ export class TrafficManager {
   private readonly cabinGeo: THREE.BoxGeometry;
   private readonly coronaGeo: THREE.PlaneGeometry;
   private readonly tailHaloGeo: THREE.PlaneGeometry;
+  private readonly hazardGeo: THREE.PlaneGeometry;
   private readonly beamGeo: THREE.PlaneGeometry;
 
   private readonly fallbackBodyMats = new Map<TrafficCarColorId, THREE.MeshLambertMaterial>();
@@ -180,6 +184,7 @@ export class TrafficManager {
   private readonly beamTex: THREE.CanvasTexture | null;
   private readonly headCoronaMat: THREE.MeshBasicMaterial;
   private readonly tailHaloMat: THREE.MeshBasicMaterial;
+  private readonly hazardMat: THREE.MeshBasicMaterial;
   private readonly beamMat: THREE.MeshBasicMaterial;
 
   private readonly templates: LoadedTrafficTemplate[] = [];
@@ -190,6 +195,8 @@ export class TrafficManager {
   private readonly active: Array<{
     state: TrafficVehicleState;
     mesh: THREE.Group;
+    hazardGroup: THREE.Group;
+    hazardPhaseS: number;
     currentSpeedMs: number;
     blocked: boolean;
     ticksAlive: number;
@@ -202,6 +209,7 @@ export class TrafficManager {
   private readonly frameCache = new Map<number, RoadFrame[]>();
   private nextId = 1;
   private nextSpawnAheadS = 260;
+  private hazardClockS = 0;
   private lastSpawnedColor: TrafficCarColorId | null = null;
   private density: TrafficDensityId = 'rare';
 
@@ -218,6 +226,7 @@ export class TrafficManager {
     this.cabinGeo = new THREE.BoxGeometry(1.52, 0.44, 1.95);
     this.coronaGeo = new THREE.PlaneGeometry(0.95, 0.95);
     this.tailHaloGeo = new THREE.PlaneGeometry(0.86, 0.36);
+    this.hazardGeo = new THREE.PlaneGeometry(0.56, 0.56);
     this.beamGeo = new THREE.PlaneGeometry(7.2, 24);
     this.beamGeo.rotateX(-Math.PI / 2);
 
@@ -239,6 +248,15 @@ export class TrafficManager {
       map: this.tailHaloTex,
       transparent: true,
       opacity: 0.88,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.hazardMat = new THREE.MeshBasicMaterial({
+      map: this.headCoronaTex,
+      color: '#ff9a1f',
+      transparent: true,
+      opacity: 0.96,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
@@ -498,6 +516,7 @@ export class TrafficManager {
       entry.mesh.rotation.order = 'YXZ';
       entry.mesh.rotation.y = phys.yaw;
       entry.mesh.rotation.x = slopePitch;
+      this.updateHazardVisuals(entry);
     }
 
     return anyNewImpact;
@@ -527,6 +546,7 @@ export class TrafficManager {
   }
 
   update(dt: number, playerSegmentIndex: number, playerLocalPos: Vec3): void {
+    this.hazardClockS += Math.max(0, dt);
     const playerApproxS = playerSegmentIndex * SEGMENT_LENGTH_M + 80;
     const cfg = TRAFFIC_DENSITY_PRESETS[this.density];
 
@@ -564,7 +584,7 @@ export class TrafficManager {
           const pForward = pdx * fwdX + pdz * fwdZ;
           const pLateral = Math.abs(pdx * rx + pdz * rz);
           const pDist = Math.hypot(pdx, pdz);
-          if (entry.recoveryGraceTimer > 0 && pDist < 5.5) {
+          if (entry.recoveryGraceTimer > 0 && pDist < PLAYER_TOUCH_HOLD_M) {
             playerTouching = true;
           }
           if (pForward > 0 && pForward < SAFE_FOLLOW_DIST_M && pLateral < 2.9) {
@@ -639,6 +659,7 @@ export class TrafficManager {
       if (entry.state.impactedTimer <= 0 && !entry.blocked) {
         this.placeMeshAtArcLength(entry.mesh, entry.state);
       }
+      this.updateHazardVisuals(entry);
     }
 
     if (this.active.length < cfg.maxVehicles && playerApproxS + 520 >= this.nextSpawnAheadS) {
@@ -697,7 +718,7 @@ export class TrafficManager {
           impactedTimer: 0,
           colorId,
         };
-        const mesh = this.createVehicleMesh(direction, colorId);
+        const { group: mesh, hazardGroup } = this.createVehicleMesh(direction, colorId);
         this.placeMeshAtArcLength(mesh, state);
         this.group.add(mesh);
         const initialSpeedMs =
@@ -705,6 +726,8 @@ export class TrafficManager {
         this.active.push({
           state,
           mesh,
+          hazardGroup,
+          hazardPhaseS: this.rand() * HAZARD_CYCLE_S,
           currentSpeedMs: initialSpeedMs,
           blocked: false,
           ticksAlive: 0,
@@ -737,6 +760,7 @@ export class TrafficManager {
     if (this.beamTex) this.beamTex.needsUpdate = true;
     this.headCoronaMat.needsUpdate = true;
     this.tailHaloMat.needsUpdate = true;
+    this.hazardMat.needsUpdate = true;
     this.beamMat.needsUpdate = true;
     for (const m of this.fallbackBodyMats.values()) {
       m.needsUpdate = true;
@@ -850,6 +874,7 @@ export class TrafficManager {
     this.active.length = 0;
     this.frameCache.clear();
     this.nextSpawnAheadS = 260;
+    this.hazardClockS = 0;
     this.lastSpawnedColor = null;
   }
 
@@ -872,12 +897,14 @@ export class TrafficManager {
     this.cabinGeo.dispose();
     this.coronaGeo.dispose();
     this.tailHaloGeo.dispose();
+    this.hazardGeo.dispose();
     this.beamGeo.dispose();
     this.headCoronaTex?.dispose();
     this.tailHaloTex?.dispose();
     this.beamTex?.dispose();
     this.headCoronaMat.dispose();
     this.tailHaloMat.dispose();
+    this.hazardMat.dispose();
     this.beamMat.dispose();
     this.group.clear();
   }
@@ -988,22 +1015,50 @@ export class TrafficManager {
     return mat;
   }
 
+  private updateHazardVisuals(entry: {
+    state: TrafficVehicleState;
+    hazardGroup: THREE.Group;
+    hazardPhaseS: number;
+    currentSpeedMs: number;
+    blocked: boolean;
+    recoveryGraceTimer: number;
+  }): void {
+    const hazardsActive =
+      entry.state.impactedTimer > 0 ||
+      entry.blocked ||
+      (entry.recoveryGraceTimer > 0 && entry.currentSpeedMs < 3.0);
+    if (!hazardsActive) {
+      entry.hazardGroup.visible = false;
+      return;
+    }
+    const phase = (this.hazardClockS + entry.hazardPhaseS) % HAZARD_CYCLE_S;
+    entry.hazardGroup.visible = phase < HAZARD_ON_S;
+  }
+
   private upgradeFallbackMeshes(): void {
     if (this.templates.length === 0) return;
     for (const entry of this.active) {
       if (entry.mesh.userData.usesGlb) continue;
       const oldPos = entry.mesh.position.clone();
       const oldRotY = entry.mesh.rotation.y;
-      const upgraded = this.createVehicleMesh(entry.state.direction, entry.state.colorId);
+      const { group: upgraded, hazardGroup } = this.createVehicleMesh(
+        entry.state.direction,
+        entry.state.colorId,
+      );
       upgraded.position.copy(oldPos);
       upgraded.rotation.y = oldRotY;
       this.group.remove(entry.mesh);
       this.group.add(upgraded);
       entry.mesh = upgraded;
+      entry.hazardGroup = hazardGroup;
+      this.updateHazardVisuals(entry);
     }
   }
 
-  private createVehicleMesh(direction: 1 | -1, colorId: TrafficCarColorId): THREE.Group {
+  private createVehicleMesh(
+    direction: 1 | -1,
+    colorId: TrafficCarColorId,
+  ): { group: THREE.Group; hazardGroup: THREE.Group } {
     const g = new THREE.Group();
     g.userData.colorId = colorId;
 
@@ -1048,6 +1103,19 @@ export class TrafficManager {
       g.add(hl, tl);
     }
 
+    // Soft feathered amber hazard blinkers (shown only when collided, stopped, or recovering).
+    const hazardGroup = new THREE.Group();
+    hazardGroup.name = 'HazardLights';
+    hazardGroup.visible = false;
+    for (const side of [-1, 1] as const) {
+      const fh = new THREE.Mesh(this.hazardGeo, this.hazardMat);
+      fh.position.set(side * (lightHalfX + 0.14), lightY + 0.04, frontZ - 0.08);
+      const rh = new THREE.Mesh(this.hazardGeo, this.hazardMat);
+      rh.position.set(side * (rearLightHalfX + 0.14), rearLightY + 0.04, rearZ + 0.08);
+      hazardGroup.add(fh, rh);
+    }
+    g.add(hazardGroup);
+
     // Soft feathered additive road beam glow for oncoming vehicles (zero rectangular edges!).
     if (direction === -1) {
       const beam = new THREE.Mesh(this.beamGeo, this.beamMat);
@@ -1055,6 +1123,6 @@ export class TrafficManager {
       g.add(beam);
     }
 
-    return g;
+    return { group: g, hazardGroup };
   }
 }
