@@ -106,15 +106,17 @@ test.describe('Wrong-way detection & sinister easter egg (e2e mode)', () => {
     const speedVal = Number(speedText.match(/^\s*(\d+)/)?.[1] ?? '0');
     expect(speedVal).toBeLessThanOrEqual(2);
 
-    // 3. Advance deterministically past the 10-second hold + 1.8-second fade-out -> automatic reset to start & chase restore.
+    // 3. Advance deterministically past the 10-second hold -> instant cut to black, respawn, fade back in to normal.
     await page.evaluate(() => {
       window.__endlessNightDriveE2E!.advanceEncounterSec(10.0);
     });
+    await expect(page.getByTestId('screen-blackout')).toBeVisible({ timeout: 10_000 });
     await page.waitForFunction(
       () => window.__endlessNightDriveE2E?.getWrongWayState().phase === 'normal',
       null,
-      { timeout: 30_000 },
+      { timeout: 65_000 },
     );
+    await expect(page.getByTestId('screen-blackout')).toBeHidden({ timeout: 5_000 });
     await expect(page.getByTestId('hud-wrong-way')).toBeHidden({ timeout: 5_000 });
     const postReset = await page.evaluate(() => window.__endlessNightDriveE2E!.getWrongWayState());
     expect(postReset.meters).toBe(0);

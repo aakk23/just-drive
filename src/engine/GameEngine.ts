@@ -36,7 +36,7 @@ export interface EngineUiCallbacks {
   onSceneryChange: (scenery: SceneryId) => void;
   onGraphicsPresetChange: (preset: GraphicsPresetId) => void;
   onTiltChange: (enabled: boolean, message: string | null) => void;
-  onWrongWayUiChange: (visible: boolean, sinisterMessage: string | null) => void;
+  onWrongWayUiChange: (visible: boolean, sinisterMessage: string | null, blackoutOpacity?: number) => void;
 }
 
 const CONTEXT_RECOVERY_TIMEOUT_MS = 6000;
@@ -543,7 +543,11 @@ export class GameEngine {
           this.encounterFogFactor = wwResult.encounterFogFactor;
           this.encounterAudioLevel = wwResult.encounterAudioLevel;
           this.sceneManager.setEncounterFogFactor(this.encounterFogFactor);
-          this.uiCallbacks.onWrongWayUiChange(wwResult.wrongWayActive, wwResult.sinisterMessage);
+          this.uiCallbacks.onWrongWayUiChange(
+            wwResult.wrongWayActive,
+            wwResult.sinisterMessage,
+            wwResult.blackoutOpacity,
+          );
 
           if (wwResult.triggerOminousCue) {
             this.audio.playOminousCue();
@@ -569,8 +573,8 @@ export class GameEngine {
             this.validRunMeters += rawDelta;
           }
 
-          if (wwResult.needsFullReset) {
-            this.resetVehicle();
+          if (wwResult.triggerBlackoutReset) {
+            this.resetVehicleBehindBlackout();
             return;
           }
         }
@@ -829,6 +833,52 @@ export class GameEngine {
     this.inputManager.clearAll();
   }
 
+  /** Respawns cleanly at the starting point behind the pure-black cut without aborting the blackout fade-in. */
+  private resetVehicleBehindBlackout(): void {
+    if (!this.physicsWorld.isReady) {
+      return;
+    }
+    this.flushDistanceRecord();
+    this.lastRecordedRunMeters = 0;
+    this.validRunMeters = 0;
+    this.lastTelemetryMeters = 0;
+    this.ghostOpacity = 0;
+    this.encounterFogFactor = 0;
+    this.encounterAudioLevel = 0;
+    this.pendingCockpitVisualSwitch = false;
+    this.cameraManager.cancelEncounterTransition();
+    this.sceneManager.setEncounterFogFactor(0);
+    this.ghostFigure.hide();
+    this.physicsWorld.clearTemporaryBarrier();
+    if (this.preEncounterCameraMode !== null) {
+      const restoreMode = this.preEncounterCameraMode;
+      this.preEncounterCameraMode = null;
+      this.cameraManager.setMode(restoreMode);
+      this.sceneManager.vehicleVisuals.setCameraMode(restoreMode);
+      this.uiCallbacks.onCameraModeChange(restoreMode);
+    }
+    this.uiCallbacks.onRunReset();
+    this.inputManager.clearAll();
+    const spawn = this.sceneManager.worldStreamer.reset();
+    this.sceneManager.trafficManager.reset();
+    this.physicsWorld.clearTrafficColliders();
+    this.physicsWorld.resetVehicleTo(spawn);
+    this.vehicleDynamics.reset();
+    this.cameraManager.reset();
+    this.gameLoop.resetClock();
+    this.prevSpeedMs = 0;
+
+    const zeroInput = { throttle: 0, brake: 0, steering: 0, handbrake: 0 };
+    const snap = this.vehicleDynamics.update(this.gameLoop.fixedDt, zeroInput, this.physicsWorld);
+    this.prevTelemetry = snap;
+    this.currTelemetry = snap;
+    if (snap) {
+      this.updatePhysicsDiagnostics(snap);
+      this.sceneManager.syncVehicle(snap, performance.now(), snap, 1);
+    }
+    this.updateWorldDiagnostics();
+  }
+
   private clearWrongWaySequence(): void {
     this.wrongWay.reset();
     this.ghostOpacity = 0;
@@ -846,7 +896,7 @@ export class GameEngine {
       this.sceneManager.vehicleVisuals.setCameraMode(restoreMode);
       this.uiCallbacks.onCameraModeChange(restoreMode);
     }
-    this.uiCallbacks.onWrongWayUiChange(false, null);
+    this.uiCallbacks.onWrongWayUiChange(false, null, 0);
   }
 
   private flushDistanceRecord(): void {

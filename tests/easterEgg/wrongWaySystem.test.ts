@@ -28,7 +28,7 @@ function step(
   });
   let sawOminousCue = last.triggerOminousCue;
   let sawEncounter = last.triggerEncounter;
-  let sawReset = last.needsFullReset;
+  let sawBlackoutReset = last.triggerBlackoutReset;
   let sawSinisterText = last.sinisterMessage;
   for (let i = 1; i < ticks; i += 1) {
     last = sys.update({
@@ -40,10 +40,10 @@ function step(
     });
     if (last.triggerOminousCue) sawOminousCue = true;
     if (last.triggerEncounter) sawEncounter = true;
-    if (last.needsFullReset) sawReset = true;
+    if (last.triggerBlackoutReset) sawBlackoutReset = true;
     if (last.sinisterMessage) sawSinisterText = last.sinisterMessage;
   }
-  return { last, sawOminousCue, sawEncounter, sawReset, sawSinisterText };
+  return { last, sawOminousCue, sawEncounter, sawBlackoutReset, sawSinisterText };
 }
 
 describe('WrongWaySystem (road-relative detection & easter egg)', () => {
@@ -223,36 +223,44 @@ describe('WrongWaySystem (road-relative detection & easter egg)', () => {
     expect(revealed.last.ghostOpacity).toBeCloseTo(1, 3);
     expect(revealed.last.encounterAudioLevel).toBeCloseTo(1, 3);
 
-    // At t = 9.0 s: still locked & visible.
+    // At t = 9.0 s: ghost remains solid at 1.0 until the instant cut to black.
     const midHold = step(sys, 7.0, {
       velocity: { x: 0, y: 0, z: 0 },
       roadFrame: frame,
     });
     expect(midHold.last.phase).toBe('encounter');
     expect(midHold.last.ghostOpacity).toBe(1);
-    expect(midHold.sawReset).toBe(false);
+    expect(midHold.last.blackoutOpacity).toBe(0);
+    expect(midHold.sawBlackoutReset).toBe(false);
 
-    // At t = 10.6 s: fading out ghost, fog & audio smoothly together.
-    const fading = step(sys, 1.6, {
+    // Crossing t = 10.0 s cuts immediately to pure black and emits triggerBlackoutReset!
+    const cut = step(sys, 1.2, {
       velocity: { x: 0, y: 0, z: 0 },
       roadFrame: frame,
     });
-    expect(fading.last.phase).toBe('fading_out');
-    expect(fading.last.ghostOpacity).toBeLessThan(1);
-    expect(fading.last.ghostOpacity).toBeGreaterThan(0);
-    expect(fading.last.encounterFogFactor).toBeLessThan(1);
-    expect(fading.last.encounterAudioLevel).toBeLessThan(1);
+    expect(cut.sawBlackoutReset).toBe(true);
+    expect(cut.last.phase).toBe('blackout');
+    expect(cut.last.blackoutOpacity).toBe(1);
+    expect(cut.last.ghostOpacity).toBe(0);
+    expect(cut.last.encounterFogFactor).toBe(0);
+    expect(cut.last.encounterAudioLevel).toBe(0);
 
-    // Remaining fade completes and emits needsFullReset.
-    const done = step(sys, 1.6, {
+    // After blackout hold (0.85 s), smoothly fades back in onto the calm starting road.
+    const fadingIn = step(sys, 1.1, {
       velocity: { x: 0, y: 0, z: 0 },
       roadFrame: frame,
     });
-    expect(done.sawReset).toBe(true);
+    expect(fadingIn.last.phase).toBe('blackout_fade_in');
+    expect(fadingIn.last.blackoutOpacity).toBeGreaterThan(0);
+    expect(fadingIn.last.blackoutOpacity).toBeLessThan(1);
 
-    // Reset restores clean tracking so repeat loops cannot exploit records.
-    sys.reset();
-    expect(sys.getPhase()).toBe('normal');
+    // Complete fade-in returns cleanly to normal phase with blackout gone.
+    const done = step(sys, 1.0, {
+      velocity: { x: 0, y: 0, z: 0 },
+      roadFrame: frame,
+    });
+    expect(done.last.phase).toBe('normal');
+    expect(done.last.blackoutOpacity).toBe(0);
     expect(sys.getWrongWayMeters()).toBe(0);
     expect(sys.isEncounterActive()).toBe(false);
     expect(sys.getPreEncounterFogFactor()).toBe(0);

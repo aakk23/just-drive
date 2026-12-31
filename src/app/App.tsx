@@ -50,7 +50,7 @@ export function App() {
       onSceneryChange: (scenery) => setScenery(scenery),
       onGraphicsPresetChange: (preset) => setGraphicsPreset(preset),
       onTiltChange: (enabled, msg) => setTiltState(enabled, msg),
-      onWrongWayUiChange: (visible, msg) => setWrongWayUi(visible, msg),
+      onWrongWayUiChange: (visible, msg, blackout) => setWrongWayUi(visible, msg, blackout),
     });
     engineRef.current = engine;
     engine.init();

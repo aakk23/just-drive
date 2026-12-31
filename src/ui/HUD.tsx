@@ -27,6 +27,7 @@ export function HUD({ engineRef }: HudProps) {
   const records = useGameStore((s) => s.records);
   const wrongWayVisible = useGameStore((s) => s.wrongWayVisible);
   const sinisterMessage = useGameStore((s) => s.sinisterMessage);
+  const blackoutOpacity = useGameStore((s) => s.blackoutOpacity);
 
   const [readout, setReadout] = useState<HudReadout>({
     speedKmh: 0,
@@ -126,6 +127,15 @@ export function HUD({ engineRef }: HudProps) {
         >
           {sinisterMessage}
         </div>
+      )}
+
+      {blackoutOpacity > 0.005 && (
+        <div
+          className="screen-blackout"
+          style={{ opacity: blackoutOpacity }}
+          aria-hidden="true"
+          data-testid="screen-blackout"
+        />
       )}
     </>
   );

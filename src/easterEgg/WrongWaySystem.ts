@@ -5,7 +5,8 @@ export type WrongWayPhase =
   | 'warning'
   | 'ominous_notice'
   | 'encounter'
-  | 'fading_out';
+  | 'blackout'
+  | 'blackout_fade_in';
 
 export interface WrongWayConfig {
   /** Minimum speed moving against road spline direction (m/s) to count as wrong-way. */
@@ -34,10 +35,12 @@ export interface WrongWayConfig {
   encounterFogRampSec: number;
   /** Seconds for the ghost silhouette to materialize smoothly out of the headlights. */
   ghostFadeInSec: number;
-  /** Seconds the ghostly figure holds the car immobilized before beginning fade-out. */
+  /** Seconds the ghostly figure holds the car immobilized before cutting to black. */
   encounterHoldSec: number;
-  /** Seconds for the ghost, fog, and drone to fade out before resetting the vehicle to start. */
-  fadeOutSec: number;
+  /** Seconds the screen holds pure black after respawning at the starting point. */
+  blackoutHoldSec: number;
+  /** Seconds to fade back in from pure black onto the calm starting road. */
+  blackoutFadeInSec: number;
   /** Distance (m) ahead of the player (along travel direction) to place the ghost. */
   ghostSpawnAheadM: number;
   /** Distance (m) closer to the player than the ghost to place the invisible barrier. */
@@ -59,7 +62,8 @@ export const DEFAULT_WRONG_WAY_CONFIG: WrongWayConfig = {
   encounterFogRampSec: 1.8,
   ghostFadeInSec: 1.1,
   encounterHoldSec: 10.0,
-  fadeOutSec: 1.8,
+  blackoutHoldSec: 0.85,
+  blackoutFadeInSec: 1.0,
   ghostSpawnAheadM: 21,
   barrierBufferBeforeGhostM: 3.5,
 };
@@ -103,12 +107,14 @@ export interface WrongWayUpdateResult {
   triggerCockpitTransition: boolean;
   /** Ghost visibility opacity in [0, 1]. */
   ghostOpacity: number;
+  /** Full-screen cut-to-black overlay opacity in [0, 1]. */
+  blackoutOpacity: number;
   /** Transient supernatural fog intensity in [0, 1] (0 = normal weather fog untouched). */
   encounterFogFactor: number;
   /** Continuous eerie drone/wind bed intensity in [0, 1]. */
   encounterAudioLevel: number;
-  /** Emitted on the exact frame after fade-out when the game should reset cleanly to start. */
-  needsFullReset: boolean;
+  /** Emitted on the exact frame the screen cuts to black and the car should respawn at start behind it. */
+  triggerBlackoutReset: boolean;
   /** True if the encounter used the max-wait fallback instead of a straight stretch. */
   usedStraightFallback: boolean;
 }
@@ -130,7 +136,7 @@ export class WrongWaySystem {
   private ominousShown = false;
   private ominousTimerSec = 0;
   private encounterTimerSec = 0;
-  private fadeTimerSec = 0;
+  private blackoutTimerSec = 0;
   private usedStraightFallback = false;
   private lastDotVelTangent = 0;
   private isCurrentlyWrongDirection = false;
@@ -149,7 +155,11 @@ export class WrongWaySystem {
   }
 
   isEncounterActive(): boolean {
-    return this.phase === 'encounter' || this.phase === 'fading_out';
+    return (
+      this.phase === 'encounter' ||
+      this.phase === 'blackout' ||
+      this.phase === 'blackout_fade_in'
+    );
   }
 
   isWrongWayActive(): boolean {
@@ -212,14 +222,11 @@ export class WrongWaySystem {
       return;
     }
     if (this.phase === 'encounter') {
-      this.encounterTimerSec += seconds;
-      if (this.encounterTimerSec >= this.config.encounterHoldSec) {
-        const overflow = this.encounterTimerSec - this.config.encounterHoldSec;
-        this.phase = 'fading_out';
-        this.fadeTimerSec = overflow;
-      }
-    } else if (this.phase === 'fading_out') {
-      this.fadeTimerSec += seconds;
+      const target = this.encounterTimerSec + seconds;
+      // Stop one epsilon shy of hold end so the next real update() executes triggerBlackoutReset verbatim!
+      this.encounterTimerSec = Math.min(this.config.encounterHoldSec - 0.001, target);
+    } else if (this.phase === 'blackout' || this.phase === 'blackout_fade_in') {
+      this.blackoutTimerSec += seconds;
     }
   }
 
@@ -231,7 +238,7 @@ export class WrongWaySystem {
     this.ominousShown = false;
     this.ominousTimerSec = 0;
     this.encounterTimerSec = 0;
-    this.fadeTimerSec = 0;
+    this.blackoutTimerSec = 0;
     this.usedStraightFallback = false;
     this.lastDotVelTangent = 0;
     this.isCurrentlyWrongDirection = false;
@@ -252,15 +259,19 @@ export class WrongWaySystem {
   update(input: WrongWayUpdateInput): WrongWayUpdateResult {
     const dt = Number.isFinite(input.dt) && input.dt > 0 ? input.dt : 0;
 
-    // Encounter reveal, hold & fade-out run strictly on timer regardless of player input.
+    // Encounter reveal & 10-second hold run strictly on timer; ghost stays solid until the instant cut to black.
     if (this.phase === 'encounter') {
       this.encounterTimerSec += dt;
       const fogT = smoothstep01(this.encounterTimerSec / Math.max(0.1, this.config.encounterFogRampSec));
       const encounterFogFactor = this.fogStartFactor + (1 - this.fogStartFactor) * fogT;
       const ghostOpacity = smoothstep01(this.encounterTimerSec / Math.max(0.1, this.config.ghostFadeInSec));
+      let triggerBlackoutReset = false;
+      let blackoutOpacity = 0;
       if (this.encounterTimerSec >= this.config.encounterHoldSec) {
-        this.phase = 'fading_out';
-        this.fadeTimerSec = 0;
+        this.phase = 'blackout';
+        this.blackoutTimerSec = 0;
+        triggerBlackoutReset = true;
+        blackoutOpacity = 1;
       }
       return {
         phase: this.phase,
@@ -272,33 +283,82 @@ export class WrongWaySystem {
         triggerOminousCue: false,
         triggerEncounter: false,
         triggerCockpitTransition: false,
-        ghostOpacity,
-        encounterFogFactor,
-        encounterAudioLevel: encounterFogFactor,
-        needsFullReset: false,
+        ghostOpacity: triggerBlackoutReset ? 0 : ghostOpacity,
+        blackoutOpacity,
+        encounterFogFactor: triggerBlackoutReset ? 0 : encounterFogFactor,
+        encounterAudioLevel: triggerBlackoutReset ? 0 : encounterFogFactor,
+        triggerBlackoutReset,
         usedStraightFallback: this.usedStraightFallback,
       };
     }
 
-    if (this.phase === 'fading_out') {
-      this.fadeTimerSec += dt;
-      const progress = Math.min(1, this.fadeTimerSec / Math.max(0.05, this.config.fadeOutSec));
-      const fade = 1 - smoothstep01(progress);
+    // Pure black hold immediately after the instant respawn back at the starting point.
+    if (this.phase === 'blackout') {
+      this.blackoutTimerSec += dt;
+      if (this.blackoutTimerSec >= this.config.blackoutHoldSec) {
+        this.phase = 'blackout_fade_in';
+        this.blackoutTimerSec = 0;
+      }
       return {
         phase: this.phase,
-        wrongWayActive: true,
-        wrongWayMeters: this.wrongWayMeters,
+        wrongWayActive: false,
+        wrongWayMeters: 0,
         suppressDistanceRecords: true,
         lockControls: true,
         sinisterMessage: null,
         triggerOminousCue: false,
         triggerEncounter: false,
         triggerCockpitTransition: false,
-        ghostOpacity: fade,
-        encounterFogFactor: fade,
-        encounterAudioLevel: fade,
-        needsFullReset: progress >= 1,
-        usedStraightFallback: this.usedStraightFallback,
+        ghostOpacity: 0,
+        blackoutOpacity: 1,
+        encounterFogFactor: 0,
+        encounterAudioLevel: 0,
+        triggerBlackoutReset: false,
+        usedStraightFallback: false,
+      };
+    }
+
+    // Smooth fade-in from black onto the calm moonlit starting road.
+    if (this.phase === 'blackout_fade_in') {
+      this.blackoutTimerSec += dt;
+      const progress = Math.min(1, this.blackoutTimerSec / Math.max(0.05, this.config.blackoutFadeInSec));
+      const blackoutOpacity = 1 - smoothstep01(progress);
+      if (progress >= 1) {
+        this.reset();
+        return {
+          phase: this.phase,
+          wrongWayActive: false,
+          wrongWayMeters: 0,
+          suppressDistanceRecords: false,
+          lockControls: false,
+          sinisterMessage: null,
+          triggerOminousCue: false,
+          triggerEncounter: false,
+          triggerCockpitTransition: false,
+          ghostOpacity: 0,
+          blackoutOpacity: 0,
+          encounterFogFactor: 0,
+          encounterAudioLevel: 0,
+          triggerBlackoutReset: false,
+          usedStraightFallback: false,
+        };
+      }
+      return {
+        phase: this.phase,
+        wrongWayActive: false,
+        wrongWayMeters: 0,
+        suppressDistanceRecords: false,
+        lockControls: false,
+        sinisterMessage: null,
+        triggerOminousCue: false,
+        triggerEncounter: false,
+        triggerCockpitTransition: false,
+        ghostOpacity: 0,
+        blackoutOpacity,
+        encounterFogFactor: 0,
+        encounterAudioLevel: 0,
+        triggerBlackoutReset: false,
+        usedStraightFallback: false,
       };
     }
 
@@ -341,9 +401,10 @@ export class WrongWaySystem {
           triggerEncounter: false,
           triggerCockpitTransition: false,
           ghostOpacity: 0,
+          blackoutOpacity: 0,
           encounterFogFactor: 0,
           encounterAudioLevel: 0,
-          needsFullReset: false,
+          triggerBlackoutReset: false,
           usedStraightFallback: false,
         };
       }
@@ -404,9 +465,10 @@ export class WrongWaySystem {
       triggerEncounter,
       triggerCockpitTransition,
       ghostOpacity: 0,
+      blackoutOpacity: 0,
       encounterFogFactor: triggerEncounter ? this.fogStartFactor : preFog,
       encounterAudioLevel: triggerEncounter ? this.fogStartFactor : preFog * 0.85,
-      needsFullReset: false,
+      triggerBlackoutReset: false,
       usedStraightFallback: this.usedStraightFallback,
     };
   }

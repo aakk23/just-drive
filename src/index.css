@@ -508,6 +508,14 @@ body,
   animation: sinisterFade 6.5s ease-in-out forwards;
 }
 
+.screen-blackout {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: #000000;
+  pointer-events: none;
+}
+
 .touch-right-stack {
   display: flex;
   flex-direction: column;

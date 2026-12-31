@@ -35,6 +35,7 @@ interface GameUiState {
   newBestReached: boolean;
   wrongWayVisible: boolean;
   sinisterMessage: string | null;
+  blackoutOpacity: number;
   setRendererState: (status: RendererStatus, message: string | null) => void;
   setContextRecoveryTimedOut: (timedOut: boolean) => void;
   toggleDiagnostics: () => void;
@@ -51,7 +52,7 @@ interface GameUiState {
   recordDistanceProgress: (prevRunMeters: number, nextRunMeters: number) => void;
   resetCurrentRunMeters: () => void;
   clearNewBestFlag: () => void;
-  setWrongWayUi: (visible: boolean, sinisterMessage: string | null) => void;
+  setWrongWayUi: (visible: boolean, sinisterMessage: string | null, blackoutOpacity?: number) => void;
 }
 
 const initialSettings = loadUserSettings();
@@ -76,6 +77,7 @@ export const useGameStore = create<GameUiState>((set) => ({
   newBestReached: false,
   wrongWayVisible: false,
   sinisterMessage: null,
+  blackoutOpacity: 0,
   setRendererState: (rendererStatus, statusMessage) =>
     set((state) => {
       if (state.rendererStatus === rendererStatus && state.statusMessage === statusMessage) {
@@ -148,11 +150,15 @@ export const useGameStore = create<GameUiState>((set) => ({
     }),
   resetCurrentRunMeters: () => set({ currentRunMeters: 0, newBestReached: false }),
   clearNewBestFlag: () => set({ newBestReached: false }),
-  setWrongWayUi: (wrongWayVisible, sinisterMessage) =>
+  setWrongWayUi: (wrongWayVisible, sinisterMessage, blackoutOpacity = 0) =>
     set((state) => {
-      if (state.wrongWayVisible === wrongWayVisible && state.sinisterMessage === sinisterMessage) {
+      if (
+        state.wrongWayVisible === wrongWayVisible &&
+        state.sinisterMessage === sinisterMessage &&
+        Math.abs(state.blackoutOpacity - blackoutOpacity) < 0.005
+      ) {
         return state;
       }
-      return { wrongWayVisible, sinisterMessage };
+      return { wrongWayVisible, sinisterMessage, blackoutOpacity };
     }),
 }));
