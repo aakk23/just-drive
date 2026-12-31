@@ -47,16 +47,21 @@ export interface RemoteProfileMeta {
   showOnLeaderboard: boolean;
   equippedTitleId: DriverTitleId;
   equippedEmblemId: ProfileEmblemId;
+  consentAcceptedAt: string | null;
+  consentVersion: string | null;
+  onboardingCompletedAt: string | null;
 }
 
-/** Fetches nickname, random anon fallback tag, leaderboard opt-out & equipped flair. */
+/** Fetches nickname, random anon fallback tag, visibility, flair & onboarding/consent state. */
 export async function fetchProfileMeta(
   client: SupabaseClient,
   userId: string,
 ): Promise<RemoteProfileMeta | null> {
   const { data, error } = await client
     .from('profiles')
-    .select('display_name, anon_tag, show_on_leaderboard, equipped_title_id, equipped_emblem_id')
+    .select(
+      'display_name, anon_tag, show_on_leaderboard, equipped_title_id, equipped_emblem_id, consent_accepted_at, consent_version, onboarding_completed_at',
+    )
     .eq('id', userId)
     .maybeSingle();
   if (error || !data) return null;
@@ -66,14 +71,65 @@ export async function fetchProfileMeta(
     show_on_leaderboard?: boolean;
     equipped_title_id?: string | null;
     equipped_emblem_id?: string | null;
+    consent_accepted_at?: string | null;
+    consent_version?: string | null;
+    onboarding_completed_at?: string | null;
   };
   const check = row.display_name ? validateNickname(row.display_name) : null;
   return {
     displayName: check?.valid ? check.cleaned : null,
     anonTag: row.anon_tag ?? null,
-    showOnLeaderboard: row.show_on_leaderboard ?? true,
+    showOnLeaderboard: row.show_on_leaderboard ?? false,
     equippedTitleId: isDriverTitleId(row.equipped_title_id) ? row.equipped_title_id : 'none',
     equippedEmblemId: isProfileEmblemId(row.equipped_emblem_id) ? row.equipped_emblem_id : 'standard',
+    consentAcceptedAt: row.consent_accepted_at ?? null,
+    consentVersion: row.consent_version ?? null,
+    onboardingCompletedAt: row.onboarding_completed_at ?? null,
+  };
+}
+
+/**
+ * Completes mandatory onboarding (nickname, explicit Public/Private choice, consent)
+ * atomically through `public.complete_profile_onboarding`.
+ */
+export async function completeProfileOnboarding(
+  client: SupabaseClient,
+  params: { nickname: string; isPublic: boolean; consentVersion?: string },
+): Promise<{
+  displayName: string;
+  anonTag: string | null;
+  showOnLeaderboard: boolean;
+  consentVersion: string;
+  consentAcceptedAt: string;
+  onboardingCompletedAt: string;
+}> {
+  const check = validateNickname(params.nickname);
+  if (!check.valid) {
+    throw new Error(check.error || 'Invalid nickname.');
+  }
+  const { data, error } = await client.rpc('complete_profile_onboarding', {
+    p_display_name: check.cleaned,
+    p_is_public: params.isPublic,
+    p_consent_version: params.consentVersion ?? 'v1',
+  });
+  if (error) {
+    throw new Error(error.message || 'Unable to complete profile setup.');
+  }
+  const row = data as {
+    display_name: string;
+    anon_tag: string | null;
+    show_on_leaderboard: boolean;
+    consent_version: string;
+    consent_accepted_at: string;
+    onboarding_completed_at: string;
+  };
+  return {
+    displayName: row.display_name,
+    anonTag: row.anon_tag ?? null,
+    showOnLeaderboard: Boolean(row.show_on_leaderboard),
+    consentVersion: row.consent_version,
+    consentAcceptedAt: row.consent_accepted_at,
+    onboardingCompletedAt: row.onboarding_completed_at,
   };
 }
 
@@ -149,7 +205,11 @@ export async function updateRemoteNickname(
 }
 
 /** Sends a passwordless email OTP / magic link via Supabase Auth. */
-export async function sendEmailOtp(client: SupabaseClient, email: string): Promise<void> {
+export async function sendEmailOtp(
+  client: SupabaseClient,
+  email: string,
+  opts?: { shouldCreateUser?: boolean },
+): Promise<void> {
   const cleanEmail = email.trim();
   if (!cleanEmail || !cleanEmail.includes('@')) {
     throw new Error('Please enter a valid email address.');
@@ -159,10 +219,13 @@ export async function sendEmailOtp(client: SupabaseClient, email: string): Promi
     email: cleanEmail,
     options: {
       emailRedirectTo: redirectTo,
-      shouldCreateUser: true,
+      shouldCreateUser: opts?.shouldCreateUser ?? true,
     },
   });
   if (error) {
+    if (opts?.shouldCreateUser === false && /signups not allowed/i.test(error.message)) {
+      throw new Error('No account found for this email. Use Create Account instead.');
+    }
     throw new Error(error.message);
   }
 }

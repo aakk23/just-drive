@@ -3,7 +3,15 @@ import { useAuth } from '../../auth/AuthProvider.tsx';
 import { CloseIcon } from '../Icons.tsx';
 
 export function LoginDialog() {
-  const { loginOpen, closeLogin, configured, sendOtp, verifyOtp, signInGoogle } = useAuth();
+  const {
+    loginOpen,
+    closeLogin,
+    openCreateAccount,
+    configured,
+    sendOtp,
+    verifyOtp,
+    signInGoogle,
+  } = useAuth();
   const [step, setStep] = useState<'email' | 'code'>('email');
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
@@ -21,9 +29,9 @@ export function LoginDialog() {
     setError(null);
     setNotice(null);
     try {
-      await sendOtp(email);
+      await sendOtp(email, false);
       setStep('code');
-      setNotice('Check your email for the 6-digit code or magic link.');
+      setNotice('Check your email for your 6-digit sign-in code.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to send sign-in code.');
     } finally {
@@ -76,11 +84,11 @@ export function LoginDialog() {
         </button>
 
         <header className="auth-poster-head">
-          <span className="bento-kicker auth-poster-kicker">Cloud Sync</span>
+          <span className="bento-kicker auth-poster-kicker">Welcome Back</span>
           <h2 className="auth-poster-title">Sign In</h2>
           <div className="jd-lightbar-line auth-lightbar" aria-hidden="true" />
           <p className="auth-sub auth-sub-center">
-            Keep driving as a guest anytime, or back up your progress across devices.
+            Sync your drives, awards, and settings across devices.
           </p>
         </header>
 
@@ -172,13 +180,26 @@ export function LoginDialog() {
           Continue with Google
         </button>
 
+        <div className="auth-switch-row">
+          <span>New driver?</span>
+          <button
+            type="button"
+            className="auth-switch-link"
+            onClick={() => {
+              setError(null);
+              setNotice(null);
+              setStep('email');
+              openCreateAccount();
+            }}
+            data-testid="login-to-create-account"
+          >
+            Create Account
+          </button>
+        </div>
+
         <button type="button" className="auth-link-dismiss" onClick={closeLogin}>
           Continue as Guest
         </button>
-
-        <p className="auth-visibility-note" data-testid="login-visibility-note">
-          Your safe nickname or Driver #XXXX appears on public rankings by default. Hide anytime in Account settings.
-        </p>
       </div>
     </div>
   );

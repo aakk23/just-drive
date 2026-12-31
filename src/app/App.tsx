@@ -3,8 +3,10 @@ import { AuthProvider, useAuth } from '../auth/AuthProvider.tsx';
 import { GameEngine } from '../engine/GameEngine.ts';
 import { useGameStore } from '../state/gameStore.ts';
 import { AccountMenu } from '../ui/auth/AccountMenu.tsx';
+import { CreateAccountDialog } from '../ui/auth/CreateAccountDialog.tsx';
 import { GuestMigrationDialog } from '../ui/auth/GuestMigrationDialog.tsx';
 import { LoginDialog } from '../ui/auth/LoginDialog.tsx';
+import { ProfileSetupDialog } from '../ui/auth/ProfileSetupDialog.tsx';
 import { AchievementToast } from '../ui/AchievementToast.tsx';
 import { LeaderboardTab } from '../ui/LeaderboardTab.tsx';
 import { StatsDialog } from '../ui/StatsDialog.tsx';
@@ -97,6 +99,8 @@ export function App() {
         <OrientationOverlay />
         <ContextFallback />
         <LoginDialog />
+        <CreateAccountDialog />
+        <ProfileSetupDialog />
         <AccountMenu />
         <GuestMigrationDialog />
         <StatsHubConnector />

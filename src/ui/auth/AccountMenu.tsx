@@ -227,8 +227,8 @@ export function AccountMenu() {
 
         <div className="auth-surface-row">
           <span className="auth-sync-state">
-            <span className="bento-kicker">Rankings</span>
-            <strong>{showOnLeaderboard ? 'Visible' : 'Hidden'}</strong>
+            <span className="bento-kicker">Profile</span>
+            <strong>{showOnLeaderboard ? 'Public' : 'Private'}</strong>
           </span>
           <button
             type="button"
@@ -245,7 +245,7 @@ export function AccountMenu() {
             }}
             data-testid="account-leaderboard-toggle"
           >
-            {showOnLeaderboard ? 'Public' : 'Hidden'}
+            {showOnLeaderboard ? 'Public' : 'Private'}
           </button>
         </div>
 

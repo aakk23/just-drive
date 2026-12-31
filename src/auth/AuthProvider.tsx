@@ -9,6 +9,7 @@ import { getSupabaseClient, isSupabaseConfigured } from '../services/supabase.ts
 import { useGameStore } from '../state/gameStore.ts';
 import { SyncCoordinator, type SyncStatusSnapshot } from '../sync/syncCoordinator.ts';
 import {
+  completeProfileOnboarding,
   deleteRemoteAccount,
   ensureUserProfile,
   equipRemoteCosmetic,
@@ -34,15 +35,20 @@ interface AuthContextValue {
   migrationBusy: boolean;
   migrationError: string | null;
   loginOpen: boolean;
+  createAccountOpen: boolean;
+  onboardingOpen: boolean;
   accountMenuOpen: boolean;
   openLogin: () => void;
   closeLogin: () => void;
+  openCreateAccount: () => void;
+  closeCreateAccount: () => void;
   openAccountMenu: () => void;
   closeAccountMenu: () => void;
   dismissMigration: () => void;
-  sendOtp: (email: string) => Promise<void>;
+  sendOtp: (email: string, shouldCreateUser?: boolean) => Promise<void>;
   verifyOtp: (email: string, code: string) => Promise<void>;
   signInGoogle: () => Promise<void>;
+  completeOnboarding: (nickname: string, isPublic: boolean) => Promise<void>;
   runGuestMigration: () => Promise<MigrationResult | null>;
   saveNickname: (nickname: string) => Promise<string>;
   setLeaderboardVisibility: (visible: boolean) => Promise<void>;
@@ -65,6 +71,8 @@ export function AuthProvider({ children, engineRef }: AuthProviderProps) {
   const [initializing, setInitializing] = useState(configured);
   const [user, setUser] = useState<AuthUserSummary | null>(null);
   const [loginOpen, setLoginOpen] = useState(false);
+  const [createAccountOpen, setCreateAccountOpen] = useState(false);
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [migrationPrompt, setMigrationPrompt] = useState<{
     pendingGuestSessions: number;
@@ -164,6 +172,7 @@ export function AuthProvider({ children, engineRef }: AuthProviderProps) {
         progressService.setAuthenticatedUserId(null);
         setUser(null);
         setAccountState('guest');
+        setOnboardingOpen(false);
         setMigrationPrompt(null);
         coordinatorRef.current?.attachAccount(null, null);
         setInitializing(false);
@@ -174,6 +183,7 @@ export function AuthProvider({ children, engineRef }: AuthProviderProps) {
       setUser(nextUser);
       setAccountState(navigator.onLine === false ? 'offline_authenticated' : 'authenticated');
       setLoginOpen(false);
+      setCreateAccountOpen(false);
       setInitializing(false);
 
       await progressService.init();
@@ -190,16 +200,18 @@ export function AuthProvider({ children, engineRef }: AuthProviderProps) {
           if (meta.displayName) {
             useGameStore.getState().setNickname(meta.displayName);
             setUser((prev) => (prev ? { ...prev, displayName: meta.displayName } : prev));
-          } else if (localNick) {
-            await updateRemoteNickname(client, nextUser.id, localNick).catch(() => {});
-            setUser((prev) => (prev ? { ...prev, displayName: localNick } : prev));
           }
           useGameStore.getState().setEquippedTitle(meta.equippedTitleId);
           useGameStore.getState().setEquippedEmblem(meta.equippedEmblemId);
-        } else if (localNick) {
-          await updateRemoteNickname(client, nextUser.id, localNick).catch(() => {});
-          setUser((prev) => (prev ? { ...prev, displayName: localNick } : prev));
         }
+
+        // Mandate nickname, Public/Private status, and consent for any new/incomplete account.
+        if (!meta || !meta.onboardingCompletedAt || !meta.consentAcceptedAt || !meta.displayName) {
+          setAccountMenuOpen(false);
+          setOnboardingOpen(true);
+          return;
+        }
+        setOnboardingOpen(false);
         const existingLedger = await progressService.repo.getMigrationEntry(
           nextUser.id,
           identity.guestId,
@@ -255,10 +267,10 @@ export function AuthProvider({ children, engineRef }: AuthProviderProps) {
     }
   }, [user]);
 
-  const sendOtp = useCallback(async (email: string) => {
+  const sendOtp = useCallback(async (email: string, shouldCreateUser = true) => {
     const client = getSupabaseClient();
     if (!client) throw new Error('Cloud sync is not configured yet.');
-    await sendEmailOtp(client, email);
+    await sendEmailOtp(client, email, { shouldCreateUser });
   }, []);
 
   const verifyOtp = useCallback(async (email: string, code: string) => {
@@ -272,6 +284,48 @@ export function AuthProvider({ children, engineRef }: AuthProviderProps) {
     if (!client) throw new Error('Cloud sync is not configured yet.');
     await signInWithGoogleOAuth(client);
   }, []);
+
+  const completeOnboarding = useCallback(
+    async (nickname: string, isPublic: boolean) => {
+      const client = getSupabaseClient();
+      if (!client || !user) throw new Error('Please sign in first.');
+      const done = await completeProfileOnboarding(client, {
+        nickname,
+        isPublic,
+        consentVersion: 'v1',
+      });
+      useGameStore.getState().setNickname(done.displayName);
+      useGameStore.getState().setProfileMeta({
+        anonTag: done.anonTag,
+        showOnLeaderboard: done.showOnLeaderboard,
+      });
+      setUser((prev) => (prev ? { ...prev, displayName: done.displayName } : prev));
+      setOnboardingOpen(false);
+      clearLeaderboardCache();
+
+      const identity = progressService.getGuestIdentity();
+      if (identity) {
+        const existingLedger = await progressService.repo.getMigrationEntry(
+          user.id,
+          identity.guestId,
+        );
+        const guestSessions = (await progressService.repo.getAllSessions()).filter(
+          (s) => s.userId === null && s.distanceKm > 0,
+        );
+        if (!existingLedger && guestSessions.length > 0) {
+          const guestKm = guestSessions.reduce((acc, s) => acc + s.distanceKm, 0);
+          setMigrationError(null);
+          setMigrationPrompt({
+            pendingGuestSessions: guestSessions.length,
+            guestKm: Math.round(guestKm * 100) / 100,
+          });
+          return;
+        }
+      }
+      coordinatorRef.current?.attachAccount(client, user.id);
+    },
+    [user],
+  );
 
   const saveNickname = useCallback(async (raw: string): Promise<string> => {
     const check = validateNickname(raw);
@@ -321,6 +375,7 @@ export function AuthProvider({ children, engineRef }: AuthProviderProps) {
       await client.auth.signOut().catch(() => {});
     }
     setUser(null);
+    setOnboardingOpen(false);
     setMigrationPrompt(null);
     setAccountState('guest');
   }, []);
@@ -372,14 +427,25 @@ export function AuthProvider({ children, engineRef }: AuthProviderProps) {
       migrationBusy,
       migrationError,
       loginOpen,
+      createAccountOpen,
+      onboardingOpen,
       accountMenuOpen,
       openLogin: () => {
         setAccountMenuOpen(false);
+        setCreateAccountOpen(false);
         setLoginOpen(true);
       },
       closeLogin: () => setLoginOpen(false),
+      openCreateAccount: () => {
+        setAccountMenuOpen(false);
+        setLoginOpen(false);
+        setCreateAccountOpen(true);
+      },
+      closeCreateAccount: () => setCreateAccountOpen(false),
       openAccountMenu: () => {
         setLoginOpen(false);
+        setCreateAccountOpen(false);
+        if (onboardingOpen) return;
         setAccountMenuOpen(true);
       },
       closeAccountMenu: () => setAccountMenuOpen(false),
@@ -393,6 +459,7 @@ export function AuthProvider({ children, engineRef }: AuthProviderProps) {
       sendOtp,
       verifyOtp,
       signInGoogle,
+      completeOnboarding,
       runGuestMigration,
       saveNickname,
       setLeaderboardVisibility,
@@ -411,10 +478,13 @@ export function AuthProvider({ children, engineRef }: AuthProviderProps) {
       migrationBusy,
       migrationError,
       loginOpen,
+      createAccountOpen,
+      onboardingOpen,
       accountMenuOpen,
       sendOtp,
       verifyOtp,
       signInGoogle,
+      completeOnboarding,
       runGuestMigration,
       saveNickname,
       setLeaderboardVisibility,
