@@ -447,7 +447,7 @@ describe('TrafficManager (rare spline-following ambient traffic)', () => {
     tm.dispose();
   });
 
-  it('retires an impacted traffic car cleanly when it ends up outside the guardrail after coasting', () => {
+  it('keeps collided traffic cars visible after coasting and prevents repeating impact SFX loops', () => {
     const spline = new RoadSpline(20261225, 'mountain_pass');
     const rebaser = new OriginRebaser();
     const tm = new TrafficManager(spline, rebaser, 20261225);
@@ -455,13 +455,19 @@ describe('TrafficManager (rare spline-following ambient traffic)', () => {
     tm.update(0.1, 1, { x: 0, y: 0, z: 0 });
     expect(tm.count).toBeGreaterThanOrEqual(1);
     const target = tm.getColliderTargets()[0]!;
+    const beforeCount = tm.count;
 
-    // Knock car outside the guardrail (5.6 m off-lane).
+    // Knock car 5.6 m off target and twist yaw — should trigger ONE impact SFX.
+    const knockedPos = {
+      x: target.targetPos.x + 2.4,
+      y: target.targetPos.y,
+      z: target.targetPos.z - 5.1,
+    };
     const hit = tm.applyPhysicsStates(
       [
         {
           id: target.id,
-          position: { x: target.targetPos.x + 5.6, y: target.targetPos.y, z: target.targetPos.z },
+          position: knockedPos,
           yaw: target.targetYaw + 0.6,
           linearVelocity: { x: 0, y: 0, z: 0 },
         },
@@ -469,21 +475,40 @@ describe('TrafficManager (rare spline-following ambient traffic)', () => {
       1 / 60,
     );
     expect(hit).toBe(true);
-    const countDuringCoast = tm.count;
+    expect(tm.count).toBe(beforeCount);
 
-    // Advance past the 3.8 s coast timer — car should retire cleanly rather than drag through the rail.
-    tm.applyPhysicsStates(
+    // Finish the 3.8 s coast timer — car MUST remain visible (never pop out) and re-project
+    // without firing a second collision SFX.
+    const hitOnExpire = tm.applyPhysicsStates(
       [
         {
           id: target.id,
-          position: { x: target.targetPos.x + 5.6, y: target.targetPos.y, z: target.targetPos.z },
+          position: knockedPos,
           yaw: target.targetYaw + 0.6,
           linearVelocity: { x: 0, y: 0, z: 0 },
         },
       ],
       4.0,
     );
-    expect(tm.count).toBe(countDuringCoast - 1);
+    expect(tm.count).toBe(beforeCount);
+    expect(hitOnExpire).toBe(false);
+
+    // Subsequent frames during recovery grace window with residual offset/yaw MUST NOT repeat SFX.
+    for (let i = 0; i < 30; i += 1) {
+      const repeatHit = tm.applyPhysicsStates(
+        [
+          {
+            id: target.id,
+            position: knockedPos,
+            yaw: target.targetYaw + 0.55,
+            linearVelocity: { x: 0, y: 0, z: 0 },
+          },
+        ],
+        1 / 60,
+      );
+      expect(repeatHit).toBe(false);
+    }
+    expect(tm.count).toBe(beforeCount);
 
     tm.dispose();
   });

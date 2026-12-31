@@ -235,7 +235,8 @@ export class AudioManager {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running' || !this.sfxGain) return;
     const nowMs = performance.now();
-    if (nowMs - this.lastImpactMs < 240) return;
+    // Gate repeated bounces/scrapes so each collision plays one clean thump instead of looping.
+    if (nowMs - this.lastImpactMs < 480) return;
     this.lastImpactMs = nowMs;
 
     const now = ctx.currentTime;

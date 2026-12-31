@@ -192,6 +192,8 @@ export class TrafficManager {
     mesh: THREE.Group;
     currentSpeedMs: number;
     ticksAlive: number;
+    recoveryGraceTimer: number;
+    impactCooldownS: number;
     prevVel: Vec3 | null;
     prevLongitudinal: number | null;
     passCooldownS: number;
@@ -417,14 +419,32 @@ export class TrafficManager {
     }
 
     let anyNewImpact = false;
-    for (let i = this.active.length - 1; i >= 0; i -= 1) {
-      const entry = this.active[i]!;
+    for (const entry of this.active) {
       const phys = byId.get(entry.state.id);
       if (!phys) continue;
+
+      if (entry.recoveryGraceTimer > 0) {
+        entry.recoveryGraceTimer = Math.max(0, entry.recoveryGraceTimer - dt);
+      }
+      if (entry.impactCooldownS > 0) {
+        entry.impactCooldownS = Math.max(0, entry.impactCooldownS - dt);
+      }
 
       const wasImpacted = entry.state.impactedTimer > 0;
       if (wasImpacted) {
         entry.state.impactedTimer = Math.max(0, entry.state.impactedTimer - dt);
+        // When coasting ends, re-project arcLengthS to the vehicle's actual road position
+        // so cars stay visible on the road (never pop out!) and smoothly resume their lane
+        // without re-triggering impact SFX every 3.8 s.
+        if (entry.state.impactedTimer === 0) {
+          entry.state.arcLengthS = this.findNearestArcLength(
+            entry.state.arcLengthS,
+            phys.position,
+          );
+          entry.currentSpeedMs = 0;
+          entry.recoveryGraceTimer = 2.6;
+          entry.impactCooldownS = 2.6;
+        }
       }
 
       const f = this.sampleFrameAtS(entry.state.arcLengthS);
@@ -444,21 +464,19 @@ export class TrafficManager {
           )
         : 0;
 
-      // If a genuinely collided car ended up outside the guardrail after coasting, retire it cleanly
-      // instead of dragging it sideways back through guardrails or cliffs.
-      if (wasImpacted && entry.state.impactedTimer === 0 && distErr > 4.2) {
-        this.group.remove(entry.mesh);
-        this.active.splice(i, 1);
-        continue;
-      }
+      // Only trigger impact release on a real new collision impulse (never during recovery
+      // or sharp mountain U-turns!).
+      const recovering = wasImpacted || entry.recoveryGraceTimer > 0;
+      const hitDetected = recovering
+        ? !wasImpacted && entry.ticksAlive > 6 && deltaV > 4.8
+        : distErr > 1.85 || yawErr > 0.35 || (entry.ticksAlive > 6 && deltaV > 3.2);
 
-      // Only trigger impact release on a real collision impulse (never during sharp mountain U-turns!).
-      if (
-        !wasImpacted &&
-        (distErr > 1.85 || yawErr > 0.35 || (entry.ticksAlive > 6 && deltaV > 3.2))
-      ) {
+      if (hitDetected) {
         entry.state.impactedTimer = 3.8;
-        anyNewImpact = true;
+        if (entry.impactCooldownS <= 0) {
+          anyNewImpact = true;
+          entry.impactCooldownS = 1.6;
+        }
       }
 
       entry.prevVel = {
@@ -469,9 +487,10 @@ export class TrafficManager {
       entry.ticksAlive += 1;
 
       const slopePitch = Math.asin(Math.max(-0.22, Math.min(0.22, f.tangent.y))) * entry.state.direction;
-      const meshY = wasImpacted
-        ? phys.position.y - (TRAFFIC_BODY_CENTER_OFFSET_Y - 0.34)
-        : f.position.y + this.rebaser.offset.y + 0.34;
+      const meshY =
+        wasImpacted || entry.recoveryGraceTimer > 0
+          ? phys.position.y - (TRAFFIC_BODY_CENTER_OFFSET_Y - 0.34)
+          : f.position.y + this.rebaser.offset.y + 0.34;
       entry.mesh.position.set(phys.position.x, meshY, phys.position.z);
       entry.mesh.rotation.order = 'YXZ';
       entry.mesh.rotation.y = phys.yaw;
@@ -623,6 +642,8 @@ export class TrafficManager {
           mesh,
           currentSpeedMs: initialSpeedMs,
           ticksAlive: 0,
+          recoveryGraceTimer: 0,
+          impactCooldownS: 0,
           prevVel: null,
           prevLongitudinal: null,
           passCooldownS: 0,
@@ -793,6 +814,24 @@ export class TrafficManager {
     this.tailHaloMat.dispose();
     this.beamMat.dispose();
     this.group.clear();
+  }
+
+  private findNearestArcLength(approxS: number, localPos: Vec3): number {
+    let bestS = approxS;
+    let bestDistSq = Infinity;
+    for (let offset = -36; offset <= 36; offset += 2) {
+      const candidateS = approxS + offset;
+      const f = this.sampleFrameAtS(candidateS);
+      const local = this.rebaser.toLocal(f.position);
+      const dx = local.x - localPos.x;
+      const dz = local.z - localPos.z;
+      const dSq = dx * dx + dz * dz;
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        bestS = candidateS;
+      }
+    }
+    return bestS;
   }
 
   private sampleFrameAtS(s: number): RoadFrame {
