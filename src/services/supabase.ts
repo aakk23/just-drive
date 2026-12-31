@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
 let cachedClient: SupabaseClient | null | undefined;
@@ -37,7 +38,8 @@ export function getSupabaseClient(): SupabaseClient | null {
     auth: {
       persistSession: true,
       autoRefreshToken: true,
-      detectSessionInUrl: true,
+      flowType: 'pkce',
+      detectSessionInUrl: !Capacitor.isNativePlatform(),
     },
   });
   return cachedClient;

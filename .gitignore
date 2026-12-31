@@ -7,3 +7,7 @@ coverage/
 .DS_Store
 *.log
 Prompts/
+*.jks
+*.keystore
+android/key.properties
+android/local.properties

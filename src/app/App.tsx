@@ -1,6 +1,12 @@
-import { Suspense, lazy, useEffect, useRef } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { AuthProvider, useAuth } from '../auth/AuthProvider.tsx';
 import { GameEngine } from '../engine/GameEngine.ts';
+import {
+  enterImmersiveMode,
+  exitNativeApp,
+  isNativeAndroid,
+  registerNativeLifecycleListeners,
+} from '../platform/nativeBridge.ts';
 import { useGameStore } from '../state/gameStore.ts';
 import { AchievementToast } from '../ui/AchievementToast.tsx';
 import { ContextFallback } from '../ui/ContextFallback.tsx';
@@ -76,6 +82,100 @@ function LazyOverlays({ engineRef }: { engineRef: React.RefObject<GameEngine | n
   );
 }
 
+function NativeLifecycleBridge({ engineRef }: { engineRef: React.RefObject<GameEngine | null> }) {
+  const {
+    loginOpen,
+    createAccountOpen,
+    accountMenuOpen,
+    closeLogin,
+    closeCreateAccount,
+    closeAccountMenu,
+  } = useAuth();
+  const [exitHintVisible, setExitHintVisible] = useState(false);
+  const lastBackTsRef = useRef(0);
+  const exitTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    void enterImmersiveMode();
+  }, []);
+
+  useEffect(() => {
+    const cleanup = registerNativeLifecycleListeners({
+      onBackButton: () => {
+        const store = useGameStore.getState();
+        if (store.diagnosticsOpen) {
+          store.toggleDiagnostics();
+          return;
+        }
+        if (store.statsOpen) {
+          store.setStatsOpen(false);
+          return;
+        }
+        if (loginOpen) {
+          closeLogin();
+          return;
+        }
+        if (createAccountOpen) {
+          closeCreateAccount();
+          return;
+        }
+        if (accountMenuOpen) {
+          closeAccountMenu();
+          return;
+        }
+        if (store.started && !store.paused) {
+          engineRef.current?.clearTouchControls();
+          engineRef.current?.setPaused(true);
+          return;
+        }
+        if (store.started && store.paused) {
+          engineRef.current?.setPaused(false);
+          return;
+        }
+        if (isNativeAndroid()) {
+          const now = Date.now();
+          if (now - lastBackTsRef.current < 2200) {
+            exitNativeApp();
+          } else {
+            lastBackTsRef.current = now;
+            setExitHintVisible(true);
+            if (exitTimerRef.current !== null) {
+              window.clearTimeout(exitTimerRef.current);
+            }
+            exitTimerRef.current = window.setTimeout(() => {
+              setExitHintVisible(false);
+              exitTimerRef.current = null;
+            }, 2200);
+          }
+        }
+      },
+      onPauseBackground: () => {
+        const engine = engineRef.current;
+        if (!engine) return;
+        engine.clearTouchControls();
+        if (useGameStore.getState().started && !useGameStore.getState().paused) {
+          engine.setPaused(true);
+        }
+      },
+    });
+    return () => {
+      cleanup();
+      if (exitTimerRef.current !== null) {
+        window.clearTimeout(exitTimerRef.current);
+      }
+    };
+  }, [accountMenuOpen, closeAccountMenu, closeCreateAccount, closeLogin, createAccountOpen, engineRef, loginOpen]);
+
+  if (!exitHintVisible) {
+    return null;
+  }
+  return (
+    <div className="native-exit-toast" role="status" aria-live="polite">
+      Press back again to exit
+    </div>
+  );
+}
+
 export function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<GameEngine | null>(null);
@@ -144,6 +244,7 @@ export function App() {
         <OrientationOverlay />
         <ContextFallback />
         <LazyOverlays engineRef={engineRef} />
+        <NativeLifecycleBridge engineRef={engineRef} />
         <AchievementToast engineRef={engineRef} />
       </main>
     </AuthProvider>

@@ -9,11 +9,17 @@ import { getSupabaseClient, isSupabaseConfigured } from '../services/supabase.ts
 import { useGameStore } from '../state/gameStore.ts';
 import { SyncCoordinator, type SyncStatusSnapshot } from '../sync/syncCoordinator.ts';
 import {
+  closeAuthCustomTab,
+  registerBrowserFinishedListener,
+  registerDeepLinkListener,
+} from '../platform/nativeBridge.ts';
+import {
   completeProfileOnboarding,
   deleteRemoteAccount,
   ensureUserProfile,
   equipRemoteCosmetic,
   fetchProfileMeta,
+  handleOAuthCallbackUrl,
   mapSupabaseUser,
   sendEmailOtp,
   signInWithGoogleOAuth,
@@ -241,9 +247,30 @@ export function AuthProvider({ children, engineRef }: AuthProviderProps) {
       void handleUserSession(mapSupabaseUser(session?.user ?? null));
     });
 
+    const handledUrls = new Set<string>();
+    const unsubDeepLink = registerDeepLinkListener((rawUrl) => {
+      if (handledUrls.has(rawUrl)) return;
+      handledUrls.add(rawUrl);
+      void closeAuthCustomTab();
+      void handleOAuthCallbackUrl(client, rawUrl).then((outcome) => {
+        if (outcome.handled && outcome.error) {
+          console.warn('[Auth] OAuth callback error:', outcome.error);
+        }
+      });
+    });
+
+    const unsubBrowserFinished = registerBrowserFinishedListener(() => {
+      // User dismissed Chrome Custom Tab — refresh session state cleanly without hanging UI.
+      void client.auth.getSession().then(({ data }) => {
+        void handleUserSession(mapSupabaseUser(data.session?.user ?? null));
+      });
+    });
+
     return () => {
       cancelled = true;
       sub.subscription.unsubscribe();
+      unsubDeepLink();
+      unsubBrowserFinished();
     };
   }, []);
 

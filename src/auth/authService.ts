@@ -6,6 +6,11 @@ import type {
 } from '../progress/cosmeticRewards.ts';
 import { isDriverTitleId, isProfileEmblemId } from '../progress/cosmeticRewards.ts';
 import { validateNickname } from '../progress/nickname.ts';
+import {
+  isNativePlatform,
+  OAUTH_CALLBACK_URL,
+  openAuthCustomTab,
+} from '../platform/nativeBridge.ts';
 import type { AuthUserSummary } from './authTypes.ts';
 
 /**
@@ -246,8 +251,31 @@ export async function verifyEmailOtp(
   }
 }
 
-/** Initiates Google OAuth 2.0 sign-in returning to the current origin. */
+/**
+ * Initiates Google OAuth 2.0 sign-in.
+ * - On web/PWA: redirects the browser back to the current origin.
+ * - On native Android/iOS (Capacitor): opens Chrome Custom Tab / SFSafariViewController
+ *   returning via deep link `com.justdrive.app://auth/callback`.
+ */
 export async function signInWithGoogleOAuth(client: SupabaseClient): Promise<void> {
+  if (isNativePlatform()) {
+    const { data, error } = await client.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: OAUTH_CALLBACK_URL,
+        skipBrowserRedirect: true,
+      },
+    });
+    if (error) {
+      throw new Error(error.message);
+    }
+    if (!data?.url) {
+      throw new Error('Could not start Google Sign-In.');
+    }
+    await openAuthCustomTab(data.url);
+    return;
+  }
+
   const redirectTo = typeof window !== 'undefined' ? window.location.origin : undefined;
   const { error } = await client.auth.signInWithOAuth({
     provider: 'google',
@@ -257,6 +285,59 @@ export async function signInWithGoogleOAuth(client: SupabaseClient): Promise<voi
   });
   if (error) {
     throw new Error(error.message);
+  }
+}
+
+export interface OAuthCallbackOutcome {
+  handled: boolean;
+  error: string | null;
+}
+
+/**
+ * Handles a native deep-link OAuth callback (`com.justdrive.app://auth/callback?...`).
+ * Supports PKCE `?code=...`, implicit `#access_token=...`, and provider error/cancel responses.
+ */
+export async function handleOAuthCallbackUrl(
+  client: SupabaseClient,
+  rawUrl: string,
+): Promise<OAuthCallbackOutcome> {
+  if (!rawUrl.startsWith(`${OAUTH_CALLBACK_URL}`)) {
+    return { handled: false, error: null };
+  }
+  try {
+    const parsed = new URL(rawUrl);
+    const hashParams = new URLSearchParams(parsed.hash.startsWith('#') ? parsed.hash.slice(1) : '');
+    const errDesc =
+      parsed.searchParams.get('error_description') ||
+      hashParams.get('error_description') ||
+      parsed.searchParams.get('error') ||
+      hashParams.get('error');
+    if (errDesc) {
+      return { handled: true, error: decodeURIComponent(errDesc) };
+    }
+
+    const code = parsed.searchParams.get('code');
+    if (code) {
+      const { error } = await client.auth.exchangeCodeForSession(code);
+      return { handled: true, error: error ? error.message : null };
+    }
+
+    const accessToken = hashParams.get('access_token');
+    const refreshToken = hashParams.get('refresh_token');
+    if (accessToken && refreshToken) {
+      const { error } = await client.auth.setSession({
+        access_token: accessToken,
+        refresh_token: refreshToken,
+      });
+      return { handled: true, error: error ? error.message : null };
+    }
+
+    return { handled: true, error: null };
+  } catch (err) {
+    return {
+      handled: true,
+      error: err instanceof Error ? err.message : 'Unable to complete sign-in.',
+    };
   }
 }
 

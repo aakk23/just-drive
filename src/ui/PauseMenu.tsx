@@ -439,6 +439,7 @@ export function PauseMenu({ engineRef }: PauseMenuProps) {
             <span><kbd>R</kbd> Reset</span>
             <span><kbd>P</kbd> Resume</span>
           </div>
+          <span className="bento-version-tag" data-testid="app-version">v{__APP_VERSION__}</span>
         </footer>
       </div>
     </div>

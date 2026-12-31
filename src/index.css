@@ -930,6 +930,14 @@ body,
   color: rgba(243, 241, 237, 0.48);
 }
 
+.bento-version-tag {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  color: rgba(243, 241, 237, 0.36);
+  white-space: nowrap;
+}
+
 .bento-keys kbd {
   color: rgba(243, 241, 237, 0.88);
   font-family: var(--mono);
@@ -1182,6 +1190,24 @@ body,
   inset: 0;
   z-index: 90;
   background: #000000;
+  pointer-events: none;
+}
+
+.native-exit-toast {
+  position: fixed;
+  left: 50%;
+  bottom: max(24px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 95;
+  padding: 8px 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(243, 241, 237, 0.24);
+  background: rgba(8, 10, 18, 0.92);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
   pointer-events: none;
 }
 
@@ -1945,6 +1971,11 @@ body,
   .touch-wheel-shell {
     width: 132px;
     height: 132px;
+  }
+
+  .touch-slider-shell {
+    width: 176px;
+    height: 68px;
   }
 
   .touch-boost {
