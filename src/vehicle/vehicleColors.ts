@@ -41,7 +41,11 @@ export type PlayerCarColorId =
   | 'jet_black'
   | 'gt_silver'
   | 'racing_yellow'
-  | 'night_blue';
+  | 'night_blue'
+  | 'midnight_bronze'
+  | 'arctic_frost'
+  | 'horizon_crimson'
+  | 'phantom_slate';
 
 export interface PlayerCarColorSpec {
   id: PlayerCarColorId;
@@ -50,6 +54,8 @@ export interface PlayerCarColorSpec {
   hex: string;
   /** Slightly boosted swatch preview hex for dark UI clarity. */
   swatchHex: string;
+  /** When set, this prestige paint unlocks via the named achievement ID. */
+  requiredAchievementId?: string;
 }
 
 export const DEFAULT_PLAYER_CAR_COLOR: PlayerCarColorId = 'guards_red';
@@ -61,6 +67,34 @@ export const PLAYER_CAR_COLORS: readonly PlayerCarColorSpec[] = [
   { id: 'gt_silver', label: 'GT Silver', hex: '#9ea7b2', swatchHex: '#a7b0bb' },
   { id: 'racing_yellow', label: 'Racing Yellow', hex: '#d8a80b', swatchHex: '#e3b518' },
   { id: 'night_blue', label: 'Night Blue', hex: '#1e3966', swatchHex: '#254a84' },
+  {
+    id: 'midnight_bronze',
+    label: 'Midnight Bronze',
+    hex: '#5a4132',
+    swatchHex: '#735340',
+    requiredAchievementId: 'dist_total_50',
+  },
+  {
+    id: 'arctic_frost',
+    label: 'Arctic Frost',
+    hex: '#cdd6e0',
+    swatchHex: '#dde6f0',
+    requiredAchievementId: 'map_mountain_50',
+  },
+  {
+    id: 'horizon_crimson',
+    label: 'Horizon Crimson',
+    hex: '#8f1118',
+    swatchHex: '#b01820',
+    requiredAchievementId: 'dist_total_100',
+  },
+  {
+    id: 'phantom_slate',
+    label: 'Phantom Slate',
+    hex: '#2a2f3a',
+    swatchHex: '#3c4558',
+    requiredAchievementId: 'hid_ghost_1',
+  },
 ];
 
 export const PLAYER_CAR_COLOR_MAP: Record<PlayerCarColorId, PlayerCarColorSpec> =
@@ -76,7 +110,11 @@ export function isPlayerCarColorId(value: unknown): value is PlayerCarColorId {
     value === 'jet_black' ||
     value === 'gt_silver' ||
     value === 'racing_yellow' ||
-    value === 'night_blue'
+    value === 'night_blue' ||
+    value === 'midnight_bronze' ||
+    value === 'arctic_frost' ||
+    value === 'horizon_crimson' ||
+    value === 'phantom_slate'
   );
 }
 

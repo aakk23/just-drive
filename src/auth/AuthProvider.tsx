@@ -11,13 +11,17 @@ import { SyncCoordinator, type SyncStatusSnapshot } from '../sync/syncCoordinato
 import {
   deleteRemoteAccount,
   ensureUserProfile,
-  fetchRemoteNickname,
+  equipRemoteCosmetic,
+  fetchProfileMeta,
   mapSupabaseUser,
   sendEmailOtp,
   signInWithGoogleOAuth,
+  updateLeaderboardVisibility,
   updateRemoteNickname,
   verifyEmailOtp,
 } from './authService.ts';
+import type { CosmeticSlot } from '../progress/cosmeticRewards.ts';
+import { clearLeaderboardCache } from '../progress/leaderboardService.ts';
 import type { AccountState, AuthUserSummary } from './authTypes.ts';
 
 interface AuthContextValue {
@@ -41,6 +45,8 @@ interface AuthContextValue {
   signInGoogle: () => Promise<void>;
   runGuestMigration: () => Promise<MigrationResult | null>;
   saveNickname: (nickname: string) => Promise<string>;
+  setLeaderboardVisibility: (visible: boolean) => Promise<void>;
+  equipCosmeticRemote: (slot: CosmeticSlot, rewardId: string) => Promise<void>;
   syncNow: () => Promise<void>;
   signOut: () => Promise<void>;
   deleteAccount: (retainLocalCopy: boolean) => Promise<void>;
@@ -89,6 +95,9 @@ export function AuthProvider({ children, engineRef }: AuthProviderProps) {
       onMetricsMerged: (mergedMetrics) => {
         useGameStore.getState().replaceMetrics(mergedMetrics);
       },
+      onAchievementsSynced: (remoteUnlocks) => {
+        useGameStore.getState().mergeRemoteAchievements(remoteUnlocks);
+      },
       onSettingsMerged: (merged) => {
         const store = useGameStore.getState();
         const engine = engineRef.current;
@@ -111,11 +120,15 @@ export function AuthProvider({ children, engineRef }: AuthProviderProps) {
 
     const unsubSync = coordinator.subscribe((snap) => setSyncStatus(snap));
 
-    void progressService.init().then(() => {
+    void progressService.init().then(async () => {
       const derived = progressService.getDriveRecords();
       if (derived.totalDistanceMeters > 0 || derived.totalDrives > 0) {
         useGameStore.getState().replaceRecords(derived);
       }
+      const localAwards = await progressService.repo.getUnlockedAchievements().catch(() => []);
+      useGameStore
+        .getState()
+        .hydrateLocalAchievements(localAwards, Boolean(progressService.getAuthenticatedUserId()));
     });
 
     const handleOnline = () => {
@@ -168,10 +181,21 @@ export function AuthProvider({ children, engineRef }: AuthProviderProps) {
       if (identity && navigator.onLine !== false) {
         const localNick = useGameStore.getState().nickname;
         await ensureUserProfile(client, nextUser, localNick).catch(() => {});
-        const remoteNick = await fetchRemoteNickname(client, nextUser.id).catch(() => null);
-        if (remoteNick) {
-          useGameStore.getState().setNickname(remoteNick);
-          setUser((prev) => (prev ? { ...prev, displayName: remoteNick } : prev));
+        const meta = await fetchProfileMeta(client, nextUser.id).catch(() => null);
+        if (meta) {
+          useGameStore.getState().setProfileMeta({
+            anonTag: meta.anonTag,
+            showOnLeaderboard: meta.showOnLeaderboard,
+          });
+          if (meta.displayName) {
+            useGameStore.getState().setNickname(meta.displayName);
+            setUser((prev) => (prev ? { ...prev, displayName: meta.displayName } : prev));
+          } else if (localNick) {
+            await updateRemoteNickname(client, nextUser.id, localNick).catch(() => {});
+            setUser((prev) => (prev ? { ...prev, displayName: localNick } : prev));
+          }
+          useGameStore.getState().setEquippedTitle(meta.equippedTitleId);
+          useGameStore.getState().setEquippedEmblem(meta.equippedEmblemId);
         } else if (localNick) {
           await updateRemoteNickname(client, nextUser.id, localNick).catch(() => {});
           setUser((prev) => (prev ? { ...prev, displayName: localNick } : prev));
@@ -257,10 +281,29 @@ export function AuthProvider({ children, engineRef }: AuthProviderProps) {
     const client = getSupabaseClient();
     if (client && user && navigator.onLine !== false) {
       await updateRemoteNickname(client, user.id, check.cleaned);
+      clearLeaderboardCache();
     }
     useGameStore.getState().setNickname(check.cleaned);
     setUser((prev) => (prev ? { ...prev, displayName: check.cleaned } : prev));
     return check.cleaned;
+  }, [user]);
+
+  const setLeaderboardVisibility = useCallback(async (visible: boolean): Promise<void> => {
+    const client = getSupabaseClient();
+    if (client && user && navigator.onLine !== false) {
+      await updateLeaderboardVisibility(client, user.id, visible);
+      clearLeaderboardCache();
+    }
+    useGameStore.getState().setProfileMeta({ showOnLeaderboard: visible });
+  }, [user]);
+
+  const equipCosmeticRemote = useCallback(async (slot: CosmeticSlot, rewardId: string): Promise<void> => {
+    const client = getSupabaseClient();
+    if (!client || !user || navigator.onLine === false) {
+      return;
+    }
+    await equipRemoteCosmetic(client, slot, rewardId);
+    clearLeaderboardCache();
   }, [user]);
 
   const syncNow = useCallback(async () => {
@@ -299,6 +342,7 @@ export function AuthProvider({ children, engineRef }: AuthProviderProps) {
         });
         useGameStore.getState().replaceMetrics({ ...EMPTY_PLAYER_METRICS });
         useGameStore.getState().setNickname(null);
+        useGameStore.getState().resetAchievementsAndCosmetics();
       } else {
         const all = await progressService.repo.getAllSessions();
         await progressService.repo.saveSessions(
@@ -351,6 +395,8 @@ export function AuthProvider({ children, engineRef }: AuthProviderProps) {
       signInGoogle,
       runGuestMigration,
       saveNickname,
+      setLeaderboardVisibility,
+      equipCosmeticRemote,
       syncNow,
       signOut,
       deleteAccount,
@@ -371,6 +417,8 @@ export function AuthProvider({ children, engineRef }: AuthProviderProps) {
       signInGoogle,
       runGuestMigration,
       saveNickname,
+      setLeaderboardVisibility,
+      equipCosmeticRemote,
       syncNow,
       signOut,
       deleteAccount,

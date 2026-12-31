@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import type { UnlockedAchievementRecord } from '../progress/achievementCatalog.ts';
 import type { ProgressRepository } from '../progress/progressRepository.ts';
 import {
   loadPlayerMetrics,
@@ -78,6 +79,7 @@ export class SyncCoordinator {
   private onSettingsMerged: ((settings: VersionedPlayerSettings) => void) | null = null;
   private onSessionsUpdated: (() => void) | null = null;
   private onMetricsMerged: ((metrics: PlayerMetrics) => void) | null = null;
+  private onAchievementsSynced: ((records: UnlockedAchievementRecord[]) => void) | null = null;
 
   constructor(repo: ProgressRepository) {
     this.repo = repo;
@@ -91,10 +93,12 @@ export class SyncCoordinator {
     onSettingsMerged?: (settings: VersionedPlayerSettings) => void;
     onSessionsUpdated?: () => void;
     onMetricsMerged?: (metrics: PlayerMetrics) => void;
+    onAchievementsSynced?: (records: UnlockedAchievementRecord[]) => void;
   }): void {
     this.onSettingsMerged = opts.onSettingsMerged ?? null;
     this.onSessionsUpdated = opts.onSessionsUpdated ?? null;
     this.onMetricsMerged = opts.onMetricsMerged ?? null;
+    this.onAchievementsSynced = opts.onAchievementsSynced ?? null;
   }
 
   subscribe(listener: (snap: SyncStatusSnapshot) => void): () => void {
@@ -220,6 +224,9 @@ export class SyncCoordinator {
 
       // 4. Monotonic max merge for extended player_metrics (achievement basis)
       await this.syncMetrics(client, userId);
+
+      // 5. Recompute achievements on Postgres (RPC-only writes, explicit trust_source)
+      await this.syncAchievements(client);
 
       const remaining = await this.repo.getPendingSessions(userId);
       const nowIso = new Date().toISOString();
@@ -394,6 +401,30 @@ export class SyncCoordinator {
     if (error) {
       throw new Error(error.message);
     }
+  }
+
+  private async syncAchievements(client: SupabaseClient): Promise<void> {
+    const { data, error } = await client.rpc('recompute_my_achievements');
+    if (error || !Array.isArray(data)) {
+      return;
+    }
+    const mapped: UnlockedAchievementRecord[] = (
+      data as Array<{
+        achievement_id: string;
+        tier: UnlockedAchievementRecord['tier'];
+        is_hidden: boolean;
+        trust_source: UnlockedAchievementRecord['trustSource'];
+        unlocked_at: string;
+      }>
+    ).map((r) => ({
+      id: r.achievement_id,
+      achievementId: r.achievement_id,
+      tier: r.tier,
+      isHidden: Boolean(r.is_hidden),
+      trustSource: r.trust_source,
+      unlockedAt: r.unlocked_at,
+    }));
+    this.onAchievementsSynced?.(mapped);
   }
 
   private scheduleRetry(retryCount: number): void {

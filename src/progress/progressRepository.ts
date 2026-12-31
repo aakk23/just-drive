@@ -1,3 +1,4 @@
+import type { UnlockedAchievementRecord } from './achievementCatalog.ts';
 import { createUuid } from './progressStats.ts';
 import type {
   DriveSessionRecord,
@@ -95,10 +96,28 @@ export class ProgressRepository {
     await db.put('backups', backup);
   }
 
+  async getUnlockedAchievements(): Promise<UnlockedAchievementRecord[]> {
+    const db = await this.dbPromise;
+    return db.getAll<UnlockedAchievementRecord>('achievements');
+  }
+
+  async saveUnlockedAchievements(records: readonly UnlockedAchievementRecord[]): Promise<void> {
+    const db = await this.dbPromise;
+    for (const r of records) {
+      await db.put('achievements', { ...r, id: r.achievementId });
+    }
+  }
+
+  async clearUnlockedAchievements(): Promise<void> {
+    const db = await this.dbPromise;
+    await db.clear('achievements');
+  }
+
   async clearAllLocalProgress(): Promise<void> {
     const db = await this.dbPromise;
     await db.clear('sessions');
     await db.clear('migrations');
     await db.clear('backups');
+    await db.clear('achievements');
   }
 }

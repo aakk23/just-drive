@@ -36,6 +36,10 @@ describe('vehicleColors palettes and material matchers', () => {
       'gt_silver',
       'racing_yellow',
       'night_blue',
+      'midnight_bronze',
+      'arctic_frost',
+      'horizon_crimson',
+      'phantom_slate',
     ]);
     for (const c of PLAYER_CAR_COLORS) {
       expect(c.hex).toMatch(/^#[0-9a-f]{6}$/i);

@@ -38,6 +38,7 @@ export function StartMenu({ engineRef }: StartMenuProps) {
   const trafficDensity = useGameStore((s) => s.trafficDensity);
   const playerCarColor = useGameStore((s) => s.playerCarColor);
   const records = useGameStore((s) => s.records);
+  const unreadAwardsCount = useGameStore((s) => s.unreadAwardsCount);
 
   const [setupOpen, setSetupOpen] = useState(false);
   const setupRef = useRef<HTMLDivElement | null>(null);
@@ -241,6 +242,9 @@ export function StartMenu({ engineRef }: StartMenuProps) {
             data-testid="start-btn-stats"
           >
             Stats
+            {unreadAwardsCount > 0 && (
+              <span className="poster-stats-dot" aria-label={`${unreadAwardsCount} new awards`} />
+            )}
           </button>
         </div>
 

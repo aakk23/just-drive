@@ -89,6 +89,10 @@ export class ProgressService {
     this.currentUserId = userId;
   }
 
+  getAuthenticatedUserId(): string | null {
+    return this.currentUserId;
+  }
+
   getStats(): PlayerStats {
     return derivePlayerStats(this.cachedSessions);
   }

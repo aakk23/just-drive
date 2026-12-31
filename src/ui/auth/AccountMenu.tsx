@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useAuth } from '../../auth/AuthProvider.tsx';
+import { DRIVER_TITLE_MAP } from '../../progress/cosmeticRewards.ts';
 import {
   MAX_NICKNAME_LEN,
   getSafeDisplayNickname,
@@ -24,12 +25,16 @@ export function AccountMenu() {
     accountState,
     syncStatus,
     saveNickname,
+    setLeaderboardVisibility,
     syncNow,
     signOut,
     deleteAccount,
   } = useAuth();
   const records = useGameStore((s) => s.records);
   const nickname = useGameStore((s) => s.nickname);
+  const anonTag = useGameStore((s) => s.anonTag);
+  const showOnLeaderboard = useGameStore((s) => s.showOnLeaderboard);
+  const equipped = useGameStore((s) => s.equippedCosmetics);
 
   const [nickInput, setNickInput] = useState(nickname ?? '');
   const [nickEditing, setNickEditing] = useState(false);
@@ -42,7 +47,13 @@ export function AccountMenu() {
     return null;
   }
 
-  const displayLabel = getSafeDisplayNickname(nickname, true);
+  const displayLabel = nickname
+    ? getSafeDisplayNickname(nickname, true)
+    : anonTag
+      ? `Driver #${anonTag}`
+      : getSafeDisplayNickname(null, true);
+  const equippedTitleLabel =
+    equipped.titleId !== 'none' ? DRIVER_TITLE_MAP[equipped.titleId]?.label : null;
   const masked = maskEmail(user.email);
 
   const stateLabel =
@@ -121,6 +132,7 @@ export function AccountMenu() {
           </div>
           {!nickEditing ? (
             <div className="auth-name-row">
+              <span className={`emblem-dot emblem-${equipped.emblemId}`} aria-hidden="true" />
               <h2 className="auth-display-name" data-testid="account-nickname-display">
                 {displayLabel}
               </h2>
@@ -175,6 +187,11 @@ export function AccountMenu() {
               </button>
             </form>
           )}
+          {equippedTitleLabel && (
+            <p className="stats-hero-title" style={{ marginTop: 0 }}>
+              {equippedTitleLabel}
+            </p>
+          )}
           {masked && (
             <p className="auth-masked-email" data-testid="account-email-masked">
               {masked}
@@ -206,6 +223,30 @@ export function AccountMenu() {
             <strong>{stateLabel}</strong>
           </span>
           <span className="auth-sync-time">{formatSyncTime(syncStatus.lastSyncedAt)}</span>
+        </div>
+
+        <div className="auth-surface-row">
+          <span className="auth-sync-state">
+            <span className="bento-kicker">Rankings</span>
+            <strong>{showOnLeaderboard ? 'Visible' : 'Hidden'}</strong>
+          </span>
+          <button
+            type="button"
+            className={`auth-toggle-btn${showOnLeaderboard ? ' is-on' : ''}`}
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              setError(null);
+              void setLeaderboardVisibility(!showOnLeaderboard)
+                .catch((err) =>
+                  setError(err instanceof Error ? err.message : 'Unable to update visibility.'),
+                )
+                .finally(() => setBusy(false));
+            }}
+            data-testid="account-leaderboard-toggle"
+          >
+            {showOnLeaderboard ? 'Public' : 'Hidden'}
+          </button>
         </div>
 
         {(error || syncStatus.lastError) && (

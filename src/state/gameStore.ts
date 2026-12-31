@@ -28,6 +28,30 @@ import {
   loadLocalNickname,
   saveLocalNickname,
 } from '../progress/nickname.ts';
+import type { UnlockedAchievementRecord } from '../progress/achievementCatalog.ts';
+import {
+  buildEvaluationInput,
+  evaluateAchievements,
+  mergeUnlockedAchievements,
+} from '../progress/achievements.ts';
+import {
+  isEmblemUnlocked,
+  isTitleUnlocked,
+  loadEquippedCosmetics,
+  resolveSafeEmblemId,
+  resolveSafePaintColor,
+  resolveSafeTitleId,
+  saveEquippedCosmetics,
+  type DriverTitleId,
+  type EquippedCosmetics,
+  type ProfileEmblemId,
+} from '../progress/cosmeticRewards.ts';
+
+export interface AchievementToastItem {
+  id: string;
+  achievementId: string;
+  isHidden: boolean;
+}
 
 interface GameUiState {
   rendererStatus: RendererStatus;
@@ -50,6 +74,12 @@ interface GameUiState {
   records: DriveRecords;
   metrics: PlayerMetrics;
   nickname: string | null;
+  anonTag: string | null;
+  showOnLeaderboard: boolean;
+  unlockedAchievements: UnlockedAchievementRecord[];
+  equippedCosmetics: EquippedCosmetics;
+  toastQueue: AchievementToastItem[];
+  unreadAwardsCount: number;
   currentRunMeters: number;
   newBestReached: boolean;
   wrongWayVisible: boolean;
@@ -77,6 +107,15 @@ interface GameUiState {
   recordMetricsDelta: (delta: MetricsDelta) => void;
   replaceMetrics: (metrics: PlayerMetrics) => void;
   setNickname: (nickname: string | null) => void;
+  setProfileMeta: (patch: { anonTag?: string | null; showOnLeaderboard?: boolean }) => void;
+  hydrateLocalAchievements: (records: readonly UnlockedAchievementRecord[], isSignedIn: boolean) => void;
+  mergeRemoteAchievements: (remote: readonly UnlockedAchievementRecord[]) => void;
+  evaluateLocalAchievements: (opts?: { silent?: boolean; isSignedIn?: boolean }) => void;
+  shiftAchievementToast: () => void;
+  clearUnreadAwards: () => void;
+  setEquippedTitle: (titleId: DriverTitleId) => void;
+  setEquippedEmblem: (emblemId: ProfileEmblemId) => void;
+  resetAchievementsAndCosmetics: () => void;
   resetCurrentRunMeters: () => void;
   clearNewBestFlag: () => void;
   setWrongWayUi: (visible: boolean, sinisterMessage: string | null, blackoutOpacity?: number) => void;
@@ -105,6 +144,12 @@ export const useGameStore = create<GameUiState>((set) => ({
   records: loadDriveRecords(),
   metrics: loadPlayerMetrics(),
   nickname: loadLocalNickname(),
+  anonTag: null,
+  showOnLeaderboard: true,
+  unlockedAchievements: [],
+  equippedCosmetics: loadEquippedCosmetics(),
+  toastQueue: [],
+  unreadAwardsCount: 0,
   currentRunMeters: 0,
   newBestReached: false,
   wrongWayVisible: false,
@@ -223,6 +268,7 @@ export const useGameStore = create<GameUiState>((set) => ({
         return { currentRunMeters: Math.max(state.currentRunMeters, nextRunMeters) };
       }
       saveDriveRecords(result.records);
+      queueMicrotask(() => useGameStore.getState().evaluateLocalAchievements());
       return {
         records: result.records,
         currentRunMeters: Math.max(state.currentRunMeters, nextRunMeters),
@@ -233,21 +279,142 @@ export const useGameStore = create<GameUiState>((set) => ({
   replaceRecords: (records) => {
     saveDriveRecords(records);
     set({ records });
+    queueMicrotask(() => useGameStore.getState().evaluateLocalAchievements({ silent: true }));
   },
   recordMetricsDelta: (delta) =>
     set((state) => {
       const { next, changed } = applyMetricsDelta(state.metrics, delta);
       if (!changed) return state;
       savePlayerMetrics(next);
+      queueMicrotask(() => useGameStore.getState().evaluateLocalAchievements());
       return { metrics: next };
     }),
   replaceMetrics: (metrics) => {
     savePlayerMetrics(metrics);
     set({ metrics });
+    queueMicrotask(() => useGameStore.getState().evaluateLocalAchievements({ silent: true }));
   },
   setNickname: (nickname) => {
     saveLocalNickname(nickname);
     set({ nickname });
+  },
+  setProfileMeta: (patch) =>
+    set((state) => ({
+      anonTag: patch.anonTag !== undefined ? patch.anonTag : state.anonTag,
+      showOnLeaderboard:
+        patch.showOnLeaderboard !== undefined
+          ? patch.showOnLeaderboard
+          : state.showOnLeaderboard,
+    })),
+  hydrateLocalAchievements: (localRecords, isSignedIn) =>
+    set((state) => {
+      const merged = mergeUnlockedAchievements(state.unlockedAchievements, localRecords);
+      const map = new Map(merged.map((r) => [r.achievementId, r]));
+      const input = buildEvaluationInput(state.records, state.metrics, progressService.getSessions());
+      const backfill = evaluateAchievements(input, map, isSignedIn);
+      if (backfill.length > 0) {
+        void progressService.repo.saveUnlockedAchievements(backfill);
+      }
+      const nextList = backfill.length > 0 ? mergeUnlockedAchievements(merged, backfill) : merged;
+      const unlockedIds = new Set(nextList.map((r) => r.achievementId));
+      const safeCosmetics: EquippedCosmetics = {
+        titleId: resolveSafeTitleId(state.equippedCosmetics.titleId, unlockedIds),
+        emblemId: resolveSafeEmblemId(state.equippedCosmetics.emblemId, unlockedIds),
+      };
+      const safeColor = resolveSafePaintColor(state.playerCarColor, unlockedIds);
+      if (
+        safeCosmetics.titleId !== state.equippedCosmetics.titleId ||
+        safeCosmetics.emblemId !== state.equippedCosmetics.emblemId
+      ) {
+        saveEquippedCosmetics(safeCosmetics);
+      }
+      return {
+        unlockedAchievements: nextList,
+        equippedCosmetics: safeCosmetics,
+        playerCarColor: safeColor,
+      };
+    }),
+  mergeRemoteAchievements: (remote) =>
+    set((state) => {
+      const merged = mergeUnlockedAchievements(state.unlockedAchievements, remote);
+      void progressService.repo.saveUnlockedAchievements(merged);
+      const unlockedIds = new Set(merged.map((r) => r.achievementId));
+      const safeCosmetics: EquippedCosmetics = {
+        titleId: resolveSafeTitleId(state.equippedCosmetics.titleId, unlockedIds),
+        emblemId: resolveSafeEmblemId(state.equippedCosmetics.emblemId, unlockedIds),
+      };
+      if (
+        safeCosmetics.titleId !== state.equippedCosmetics.titleId ||
+        safeCosmetics.emblemId !== state.equippedCosmetics.emblemId
+      ) {
+        saveEquippedCosmetics(safeCosmetics);
+      }
+      return {
+        unlockedAchievements: merged,
+        equippedCosmetics: safeCosmetics,
+        playerCarColor: resolveSafePaintColor(state.playerCarColor, unlockedIds),
+      };
+    }),
+  evaluateLocalAchievements: (opts) =>
+    set((state) => {
+      const silent = opts?.silent ?? false;
+      const isSignedIn = opts?.isSignedIn ?? Boolean(progressService.getAuthenticatedUserId());
+      const map = new Map(state.unlockedAchievements.map((r) => [r.achievementId, r]));
+      const input = buildEvaluationInput(state.records, state.metrics, progressService.getSessions());
+      const newly = evaluateAchievements(input, map, isSignedIn);
+      if (newly.length === 0) {
+        return state;
+      }
+      void progressService.repo.saveUnlockedAchievements(newly);
+      const nextList = mergeUnlockedAchievements(state.unlockedAchievements, newly);
+      const newToasts: AchievementToastItem[] = silent
+        ? []
+        : newly.map((r) => ({
+            id: `${r.achievementId}:${r.unlockedAt}`,
+            achievementId: r.achievementId,
+            isHidden: r.isHidden,
+          }));
+      return {
+        unlockedAchievements: nextList,
+        toastQueue: [...state.toastQueue, ...newToasts],
+        unreadAwardsCount: silent ? state.unreadAwardsCount : state.unreadAwardsCount + newly.length,
+      };
+    }),
+  shiftAchievementToast: () =>
+    set((state) => ({
+      toastQueue: state.toastQueue.slice(1),
+    })),
+  clearUnreadAwards: () =>
+    set((state) => (state.unreadAwardsCount === 0 ? state : { unreadAwardsCount: 0 })),
+  setEquippedTitle: (titleId) =>
+    set((state) => {
+      const unlockedIds = new Set(state.unlockedAchievements.map((r) => r.achievementId));
+      if (!isTitleUnlocked(titleId, unlockedIds)) {
+        return state;
+      }
+      const next: EquippedCosmetics = { ...state.equippedCosmetics, titleId };
+      saveEquippedCosmetics(next);
+      return { equippedCosmetics: next };
+    }),
+  setEquippedEmblem: (emblemId) =>
+    set((state) => {
+      const unlockedIds = new Set(state.unlockedAchievements.map((r) => r.achievementId));
+      if (!isEmblemUnlocked(emblemId, unlockedIds)) {
+        return state;
+      }
+      const next: EquippedCosmetics = { ...state.equippedCosmetics, emblemId };
+      saveEquippedCosmetics(next);
+      return { equippedCosmetics: next };
+    }),
+  resetAchievementsAndCosmetics: () => {
+    const defaults: EquippedCosmetics = { titleId: 'none', emblemId: 'standard' };
+    saveEquippedCosmetics(defaults);
+    set({
+      unlockedAchievements: [],
+      equippedCosmetics: defaults,
+      toastQueue: [],
+      unreadAwardsCount: 0,
+    });
   },
   resetCurrentRunMeters: () => {
     void progressService.completeActiveSession();

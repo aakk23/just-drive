@@ -1,7 +1,13 @@
 const DB_NAME = 'just-drive-db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
-export type StoreName = 'identity' | 'sessions' | 'settings' | 'migrations' | 'backups';
+export type StoreName =
+  | 'identity'
+  | 'sessions'
+  | 'settings'
+  | 'migrations'
+  | 'backups'
+  | 'achievements';
 
 export interface LocalDatabaseLike {
   get<T>(store: StoreName, key: string): Promise<T | null>;
@@ -22,6 +28,7 @@ export function createMemoryLocalDatabase(): LocalDatabaseLike {
     ['settings', new Map()],
     ['migrations', new Map()],
     ['backups', new Map()],
+    ['achievements', new Map()],
   ]);
 
   const getStore = (name: StoreName): Map<string, unknown> => {
@@ -96,6 +103,9 @@ function openIndexedDb(): Promise<LocalDatabaseLike> {
         }
         if (!db.objectStoreNames.contains('backups')) {
           db.createObjectStore('backups', { keyPath: 'id' });
+        }
+        if (!db.objectStoreNames.contains('achievements')) {
+          db.createObjectStore('achievements', { keyPath: 'id' });
         }
       };
 

@@ -1,10 +1,12 @@
 import { useEffect, useRef } from 'react';
-import { AuthProvider } from '../auth/AuthProvider.tsx';
+import { AuthProvider, useAuth } from '../auth/AuthProvider.tsx';
 import { GameEngine } from '../engine/GameEngine.ts';
 import { useGameStore } from '../state/gameStore.ts';
 import { AccountMenu } from '../ui/auth/AccountMenu.tsx';
 import { GuestMigrationDialog } from '../ui/auth/GuestMigrationDialog.tsx';
 import { LoginDialog } from '../ui/auth/LoginDialog.tsx';
+import { AchievementToast } from '../ui/AchievementToast.tsx';
+import { LeaderboardTab } from '../ui/LeaderboardTab.tsx';
 import { StatsDialog } from '../ui/StatsDialog.tsx';
 import { ContextFallback } from '../ui/ContextFallback.tsx';
 import { DiagnosticsOverlay } from '../ui/DiagnosticsOverlay.tsx';
@@ -13,6 +15,17 @@ import { OrientationOverlay } from '../ui/OrientationOverlay.tsx';
 import { PauseMenu } from '../ui/PauseMenu.tsx';
 import { StartMenu } from '../ui/StartMenu.tsx';
 import { TouchControls } from '../ui/TouchControls.tsx';
+
+function StatsHubConnector() {
+  const { equipCosmeticRemote } = useAuth();
+  return (
+    <StatsDialog
+      leaderboardSlot={<LeaderboardTab />}
+      onEquipTitle={(id) => void equipCosmeticRemote('title', id).catch(() => {})}
+      onEquipEmblem={(id) => void equipCosmeticRemote('emblem', id).catch(() => {})}
+    />
+  );
+}
 
 export function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -86,7 +99,8 @@ export function App() {
         <LoginDialog />
         <AccountMenu />
         <GuestMigrationDialog />
-        <StatsDialog />
+        <StatsHubConnector />
+        <AchievementToast engineRef={engineRef} />
       </main>
     </AuthProvider>
   );

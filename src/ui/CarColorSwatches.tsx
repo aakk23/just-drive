@@ -1,4 +1,8 @@
+import { useState } from 'react';
+import { useAuth } from '../auth/AuthProvider.tsx';
 import type { GameEngine } from '../engine/GameEngine.ts';
+import { ACHIEVEMENT_MAP } from '../progress/achievementCatalog.ts';
+import { isPaintUnlocked } from '../progress/cosmeticRewards.ts';
 import { useGameStore } from '../state/gameStore.ts';
 import {
   PLAYER_CAR_COLOR_MAP,
@@ -11,7 +15,12 @@ interface CarColorSwatchesProps {
 }
 
 export function CarColorSwatches({ engineRef, variant }: CarColorSwatchesProps) {
+  const { equipCosmeticRemote } = useAuth();
   const playerCarColor = useGameStore((s) => s.playerCarColor);
+  const unlocked = useGameStore((s) => s.unlockedAchievements);
+  const [lockedHint, setLockedHint] = useState<string | null>(null);
+
+  const unlockedIds = new Set(unlocked.map((r) => r.achievementId));
   const activeSpec = PLAYER_CAR_COLOR_MAP[playerCarColor];
   const prefix = variant === 'start' ? 'start' : 'pause';
 
@@ -26,7 +35,7 @@ export function CarColorSwatches({ engineRef, variant }: CarColorSwatchesProps) 
           className="swatch-active-name"
           data-testid={`${prefix}-car-color-name`}
         >
-          {activeSpec.label}
+          {lockedHint ?? activeSpec.label}
         </span>
       </div>
 
@@ -37,17 +46,36 @@ export function CarColorSwatches({ engineRef, variant }: CarColorSwatchesProps) 
       >
         {PLAYER_CAR_COLORS.map((c) => {
           const selected = c.id === playerCarColor;
+          const isUnlocked = isPaintUnlocked(c.id, unlockedIds);
+          const reqDef = c.requiredAchievementId
+            ? ACHIEVEMENT_MAP[c.requiredAchievementId]
+            : null;
+          const hintLabel = !isUnlocked && reqDef
+            ? reqDef.isHidden
+              ? 'Hidden award'
+              : `Unlock: ${reqDef.title}`
+            : c.label;
+
           return (
             <button
               key={c.id}
               type="button"
               role="radio"
               aria-checked={selected}
-              aria-label={c.label}
-              title={c.label}
-              className={`color-swatch${selected ? ' color-swatch-active' : ''}`}
+              aria-disabled={!isUnlocked}
+              aria-label={isUnlocked ? c.label : `${c.label} (${hintLabel})`}
+              title={hintLabel}
+              className={`color-swatch${selected ? ' color-swatch-active' : ''}${!isUnlocked ? ' color-swatch-locked' : ''}`}
               style={{ backgroundColor: c.swatchHex }}
-              onClick={() => engineRef.current?.setPlayerCarColor(c.id)}
+              onClick={() => {
+                if (!isUnlocked) {
+                  setLockedHint(hintLabel);
+                  return;
+                }
+                setLockedHint(null);
+                engineRef.current?.setPlayerCarColor(c.id);
+                void equipCosmeticRemote('paint', c.id).catch(() => {});
+              }}
               data-testid={`${prefix}-color-${c.id}`}
             />
           );

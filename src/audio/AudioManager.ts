@@ -330,6 +330,38 @@ export class AudioManager {
     }
   }
 
+  /** Subtle harmonic unlock chime respecting the SFX slider and global Mute. */
+  playAchievementUnlock(isHidden = false): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running' || !this.sfxGain) return;
+    const now = ctx.currentTime;
+    const notes = isHidden ? [293.66, 440.0] : [440.0, 659.25];
+    const spacing = isHidden ? 0.14 : 0.095;
+    const dur = isHidden ? 1.15 : 0.78;
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = isHidden ? 1600 : 2400;
+    lp.connect(this.sfxGain);
+
+    notes.forEach((freq, i) => {
+      const start = now + i * spacing;
+      const osc = ctx.createOscillator();
+      osc.type = isHidden ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, start);
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, start);
+      g.gain.exponentialRampToValueAtTime(isHidden ? 0.11 : 0.09, start + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+
+      osc.connect(g);
+      g.connect(lp);
+      osc.start(start);
+      osc.stop(start + dur + 0.05);
+    });
+  }
+
   /** Crisp mechanical switch click for headlights, camera, and weather toggles. */
   playUiClick(): void {
     const ctx = this.ctx;

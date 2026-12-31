@@ -175,6 +175,10 @@ export function LoginDialog() {
         <button type="button" className="auth-link-dismiss" onClick={closeLogin}>
           Continue as Guest
         </button>
+
+        <p className="auth-visibility-note" data-testid="login-visibility-note">
+          Your safe nickname or Driver #XXXX appears on public rankings by default. Hide anytime in Account settings.
+        </p>
       </div>
     </div>
   );
