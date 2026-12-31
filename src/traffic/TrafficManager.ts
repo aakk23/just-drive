@@ -94,6 +94,9 @@ const TRAFFIC_MODEL_SPECS: readonly TrafficModelSpec[] = [
 
 const DESPAWN_BEHIND_M = 360;
 const DESPAWN_AHEAD_M = 1300;
+const SAFE_FOLLOW_DIST_M = 38;
+const MIN_GAP_M = 16;
+const MIN_SPAWN_CLEARANCE_M = 48;
 const TRAFFIC_BODY_CENTER_OFFSET_Y = 0.66;
 
 function wrapAngleRad(a: number): number {
@@ -141,6 +144,7 @@ export class TrafficManager {
   private readonly active: Array<{
     state: TrafficVehicleState;
     mesh: THREE.Group;
+    currentSpeedMs: number;
     ticksAlive: number;
     prevVel: Vec3 | null;
     prevLongitudinal: number | null;
@@ -307,9 +311,9 @@ export class TrafficManager {
         z: f.position.z + f.right.z * a.state.laneOffset,
       });
       const yaw = a.state.direction === 1 ? f.yaw : f.yaw + Math.PI;
-      const vx = f.tangent.x * a.state.direction * a.state.speedMs;
-      const vy = f.tangent.y * a.state.direction * a.state.speedMs;
-      const vz = f.tangent.z * a.state.direction * a.state.speedMs;
+      const vx = f.tangent.x * a.state.direction * a.currentSpeedMs;
+      const vy = f.tangent.y * a.state.direction * a.currentSpeedMs;
+      const vz = f.tangent.z * a.state.direction * a.currentSpeedMs;
       const spawnVel = { x: vx, y: vy, z: vz };
 
       return {
@@ -412,10 +416,36 @@ export class TrafficManager {
     const playerApproxS = playerSegmentIndex * SEGMENT_LENGTH_M + 80;
     const cfg = TRAFFIC_DENSITY_PRESETS[this.density];
 
+    // Advance each non-impacted vehicle using safe car-following spacing so faster AI cars
+    // never rear-end slower ones in Heavy traffic (zero pile-ups on either scenery).
+    const sorted = [...this.active];
     for (let i = this.active.length - 1; i >= 0; i -= 1) {
       const entry = this.active[i]!;
       if (entry.state.impactedTimer <= 0) {
-        entry.state.arcLengthS += entry.state.direction * entry.state.speedMs * dt;
+        let targetSpeed = entry.state.speedMs;
+        let nearestGap = Infinity;
+        let leadSpeed = entry.state.speedMs;
+
+        for (const other of sorted) {
+          if (other === entry || other.state.direction !== entry.state.direction) {
+            continue;
+          }
+          const gap = (other.state.arcLengthS - entry.state.arcLengthS) * entry.state.direction;
+          if (gap > 0 && gap < nearestGap) {
+            nearestGap = gap;
+            leadSpeed = other.state.impactedTimer > 0 ? 0 : other.currentSpeedMs;
+          }
+        }
+
+        if (nearestGap < MIN_GAP_M) {
+          targetSpeed = 0;
+        } else if (nearestGap < SAFE_FOLLOW_DIST_M) {
+          const t = (nearestGap - MIN_GAP_M) / (SAFE_FOLLOW_DIST_M - MIN_GAP_M);
+          targetSpeed = Math.min(entry.state.speedMs, leadSpeed * (0.45 + 0.55 * t));
+        }
+
+        entry.currentSpeedMs += (targetSpeed - entry.currentSpeedMs) * Math.min(1, dt * 6);
+        entry.state.arcLengthS += entry.state.direction * entry.currentSpeedMs * dt;
       }
 
       const deltaS = entry.state.arcLengthS - playerApproxS;
@@ -431,43 +461,63 @@ export class TrafficManager {
     }
 
     if (this.active.length < cfg.maxVehicles && playerApproxS + 520 >= this.nextSpawnAheadS) {
-      const direction: 1 | -1 = this.rand() < 0.62 ? -1 : 1;
-      const laneOffset = direction === -1 ? -LANE_WIDTH_M * 0.5 : LANE_WIDTH_M * 0.5;
-      const isMountain = this.spline.getScenery() === 'mountain_pass';
-      const speedMs = isMountain
-        ? direction === -1
-          ? 11 + this.rand() * 4
-          : 12 + this.rand() * 4
-        : direction === -1
-          ? 20 + this.rand() * 8
-          : 21 + this.rand() * 5;
+      const preferredDir: 1 | -1 = this.rand() < 0.62 ? -1 : 1;
       const spawnS = Math.max(
-        playerApproxS + (cfg.maxVehicles > 3 ? 280 : 460),
+        playerApproxS + (cfg.maxVehicles > 3 ? 340 : 460),
         this.nextSpawnAheadS,
       );
 
-      const state: TrafficVehicleState = {
-        id: this.nextId++,
-        arcLengthS: spawnS,
-        direction,
-        laneOffset,
-        speedMs,
-        impactedTimer: 0,
-      };
-      const mesh = this.createVehicleMesh(direction);
-      this.placeMeshAtArcLength(mesh, state);
-      this.group.add(mesh);
-      this.active.push({
-        state,
-        mesh,
-        ticksAlive: 0,
-        prevVel: null,
-        prevLongitudinal: null,
-        passCooldownS: 0,
-      });
+      const isLaneClear = (dir: 1 | -1): boolean =>
+        this.active.every(
+          (other) =>
+            other.state.direction !== dir ||
+            Math.abs(other.state.arcLengthS - spawnS) >= MIN_SPAWN_CLEARANCE_M,
+        );
 
-      this.nextSpawnAheadS =
-        spawnS + cfg.minSpawnGapS + this.rand() * (cfg.maxSpawnGapS - cfg.minSpawnGapS);
+      let direction: 1 | -1 | null = null;
+      if (isLaneClear(preferredDir)) {
+        direction = preferredDir;
+      } else if (isLaneClear(preferredDir === -1 ? 1 : -1)) {
+        direction = preferredDir === -1 ? 1 : -1;
+      }
+
+      if (direction === null) {
+        this.nextSpawnAheadS = spawnS + 55;
+      } else {
+        const laneOffset = direction === -1 ? -LANE_WIDTH_M * 0.5 : LANE_WIDTH_M * 0.5;
+        const isMountain = this.spline.getScenery() === 'mountain_pass';
+        const speedMs = isMountain
+          ? direction === -1
+            ? 11 + this.rand() * 4
+            : 12 + this.rand() * 4
+          : direction === -1
+            ? 20 + this.rand() * 8
+            : 21 + this.rand() * 5;
+
+        const state: TrafficVehicleState = {
+          id: this.nextId++,
+          arcLengthS: spawnS,
+          direction,
+          laneOffset,
+          speedMs,
+          impactedTimer: 0,
+        };
+        const mesh = this.createVehicleMesh(direction);
+        this.placeMeshAtArcLength(mesh, state);
+        this.group.add(mesh);
+        this.active.push({
+          state,
+          mesh,
+          currentSpeedMs: speedMs,
+          ticksAlive: 0,
+          prevVel: null,
+          prevLongitudinal: null,
+          passCooldownS: 0,
+        });
+
+        this.nextSpawnAheadS =
+          spawnS + cfg.minSpawnGapS + this.rand() * (cfg.maxSpawnGapS - cfg.minSpawnGapS);
+      }
     }
 
     void playerLocalPos;

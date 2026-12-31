@@ -228,4 +228,31 @@ describe('TrafficManager (rare spline-following ambient traffic)', () => {
 
     tm.dispose();
   });
+
+  it('prevents same-lane AI rear-end collisions over sustained heavy traffic driving', () => {
+    const spline = new RoadSpline(20261225);
+    const rebaser = new OriginRebaser();
+    const tm = new TrafficManager(spline, rebaser, 20261225);
+    tm.setDensity('heavy');
+
+    const dt = 1 / 60;
+    let minSameLaneGap = Infinity;
+    for (let tick = 0; tick < 60 * 35; tick += 1) {
+      const playerSeg = Math.floor((tick * dt * 24) / 200);
+      tm.update(dt, playerSeg, { x: 0, y: 0, z: 0 });
+      const states = tm.getActiveStates();
+      for (let i = 0; i < states.length; i += 1) {
+        for (let j = i + 1; j < states.length; j += 1) {
+          if (states[i]!.direction === states[j]!.direction) {
+            const gap = Math.abs(states[i]!.arcLengthS - states[j]!.arcLengthS);
+            if (gap < minSameLaneGap) minSameLaneGap = gap;
+          }
+        }
+      }
+    }
+
+    // Cars are ~4.2 m long, so >= 12 m center-to-center guarantees zero AI-on-AI collisions!
+    expect(minSameLaneGap).toBeGreaterThanOrEqual(12);
+    tm.dispose();
+  });
 });
