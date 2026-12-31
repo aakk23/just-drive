@@ -1,5 +1,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ProgressRepository } from '../progress/progressRepository.ts';
+import {
+  loadPlayerMetrics,
+  mergePlayerMetrics,
+  savePlayerMetrics,
+  type PlayerMetrics,
+} from '../progress/playerMetrics.ts';
 import type {
   DriveSessionRecord,
   VersionedPlayerSettings,
@@ -40,6 +46,18 @@ interface RemoteSettingsRow {
   updated_at: string;
 }
 
+interface RemoteMetricsRow {
+  user_id: string;
+  car_crashes: number;
+  rail_crashes: number;
+  reverse_distance_m: number | string;
+  ghost_encounters: number;
+  forest_distance_m: number | string;
+  mountain_pass_distance_m: number | string;
+  top_speed_kmh: number | string;
+  updated_at: string;
+}
+
 /**
  * Local-first cloud sync coordinator with bounded exponential retry and online/offline resume.
  * Never deletes local progress when a sync request fails.
@@ -59,6 +77,7 @@ export class SyncCoordinator {
   private listeners = new Set<(snap: SyncStatusSnapshot) => void>();
   private onSettingsMerged: ((settings: VersionedPlayerSettings) => void) | null = null;
   private onSessionsUpdated: (() => void) | null = null;
+  private onMetricsMerged: ((metrics: PlayerMetrics) => void) | null = null;
 
   constructor(repo: ProgressRepository) {
     this.repo = repo;
@@ -71,9 +90,11 @@ export class SyncCoordinator {
   setCallbacks(opts: {
     onSettingsMerged?: (settings: VersionedPlayerSettings) => void;
     onSessionsUpdated?: () => void;
+    onMetricsMerged?: (metrics: PlayerMetrics) => void;
   }): void {
     this.onSettingsMerged = opts.onSettingsMerged ?? null;
     this.onSessionsUpdated = opts.onSessionsUpdated ?? null;
+    this.onMetricsMerged = opts.onMetricsMerged ?? null;
   }
 
   subscribe(listener: (snap: SyncStatusSnapshot) => void): () => void {
@@ -197,6 +218,9 @@ export class SyncCoordinator {
       // 3. Per-field timestamp merge for player_settings
       await this.syncSettings(client, userId);
 
+      // 4. Monotonic max merge for extended player_metrics (achievement basis)
+      await this.syncMetrics(client, userId);
+
       const remaining = await this.repo.getPendingSessions(userId);
       const nowIso = new Date().toISOString();
       this.setStatus({
@@ -299,6 +323,71 @@ export class SyncCoordinator {
         settings: settings.settings,
         settings_updated_at: settings.settingsUpdatedAt,
         updated_at: settings.updatedAt,
+      },
+      { onConflict: 'user_id' },
+    );
+    if (error) {
+      throw new Error(error.message);
+    }
+  }
+
+  private async syncMetrics(client: SupabaseClient, userId: string): Promise<void> {
+    const local = loadPlayerMetrics();
+    const { data, error } = await client
+      .from('player_metrics')
+      .select(
+        'user_id, car_crashes, rail_crashes, reverse_distance_m, ghost_encounters, forest_distance_m, mountain_pass_distance_m, top_speed_kmh, updated_at',
+      )
+      .eq('user_id', userId)
+      .maybeSingle();
+
+    if (error) {
+      throw new Error(error.message);
+    }
+
+    const row = data as RemoteMetricsRow | null;
+    const remote: PlayerMetrics | null = row
+      ? {
+          carCrashes: Number(row.car_crashes),
+          railCrashes: Number(row.rail_crashes),
+          reverseDistanceMeters: Number(row.reverse_distance_m),
+          ghostEncounters: Number(row.ghost_encounters),
+          forestDistanceMeters: Number(row.forest_distance_m),
+          mountainPassDistanceMeters: Number(row.mountain_pass_distance_m),
+          topSpeedKmh: Number(row.top_speed_kmh),
+          updatedAt: row.updated_at,
+        }
+      : null;
+
+    if (!remote) {
+      await this.pushMetrics(client, userId, local);
+      return;
+    }
+
+    const { merged, localWonAnyField } = mergePlayerMetrics(local, remote);
+    if (localWonAnyField) {
+      await this.pushMetrics(client, userId, merged);
+    }
+    savePlayerMetrics(merged);
+    this.onMetricsMerged?.(merged);
+  }
+
+  private async pushMetrics(
+    client: SupabaseClient,
+    userId: string,
+    metrics: PlayerMetrics,
+  ): Promise<void> {
+    const { error } = await client.from('player_metrics').upsert(
+      {
+        user_id: userId,
+        car_crashes: metrics.carCrashes,
+        rail_crashes: metrics.railCrashes,
+        reverse_distance_m: metrics.reverseDistanceMeters,
+        ghost_encounters: metrics.ghostEncounters,
+        forest_distance_m: metrics.forestDistanceMeters,
+        mountain_pass_distance_m: metrics.mountainPassDistanceMeters,
+        top_speed_kmh: metrics.topSpeedKmh,
+        updated_at: new Date().toISOString(),
       },
       { onConflict: 'user_id' },
     );

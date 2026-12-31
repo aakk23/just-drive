@@ -233,6 +233,15 @@ export function StartMenu({ engineRef }: StartMenuProps) {
               {formatDistanceKm(records.bestRunMeters)}
             </strong>
           </div>
+          <span className="poster-rec-sep" aria-hidden="true" />
+          <button
+            type="button"
+            className="poster-stats-btn"
+            onClick={() => useGameStore.getState().setStatsOpen(true)}
+            data-testid="start-btn-stats"
+          >
+            Stats
+          </button>
         </div>
 
         <a

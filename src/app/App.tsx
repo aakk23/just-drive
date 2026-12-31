@@ -5,6 +5,7 @@ import { useGameStore } from '../state/gameStore.ts';
 import { AccountMenu } from '../ui/auth/AccountMenu.tsx';
 import { GuestMigrationDialog } from '../ui/auth/GuestMigrationDialog.tsx';
 import { LoginDialog } from '../ui/auth/LoginDialog.tsx';
+import { StatsDialog } from '../ui/StatsDialog.tsx';
 import { ContextFallback } from '../ui/ContextFallback.tsx';
 import { DiagnosticsOverlay } from '../ui/DiagnosticsOverlay.tsx';
 import { HUD } from '../ui/HUD.tsx';
@@ -29,6 +30,7 @@ export function App() {
       setStarted,
       incrementDriveCount,
       recordDistanceProgress,
+      recordMetricsDelta,
       resetCurrentRunMeters,
       setPaused,
       setCameraMode,
@@ -48,6 +50,7 @@ export function App() {
       onStartedChange: (started) => setStarted(started),
       onDriveStarted: () => incrementDriveCount(),
       onDistanceProgress: (prevMeters, nextMeters) => recordDistanceProgress(prevMeters, nextMeters),
+      onMetricsDelta: (delta) => recordMetricsDelta(delta),
       onRunReset: () => resetCurrentRunMeters(),
       onPausedChange: (paused) => setPaused(paused),
       onCameraModeChange: (mode) => setCameraMode(mode),
@@ -83,6 +86,7 @@ export function App() {
         <LoginDialog />
         <AccountMenu />
         <GuestMigrationDialog />
+        <StatsDialog />
       </main>
     </AuthProvider>
   );

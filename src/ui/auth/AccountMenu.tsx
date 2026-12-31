@@ -128,6 +128,19 @@ export function AccountMenu() {
             </button>
             <button
               type="button"
+              className="auth-btn-ghost auth-btn-full"
+              style={{ gridColumn: '1 / -1' }}
+              onClick={() => {
+                closeAccountMenu();
+                useGameStore.getState().setStatsOpen(true);
+              }}
+              disabled={busy}
+              data-testid="account-open-stats"
+            >
+              View Full Driver Stats
+            </button>
+            <button
+              type="button"
               className="auth-btn-danger-ghost"
               onClick={() => setConfirmDelete(true)}
               disabled={busy}

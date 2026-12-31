@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { GameEngine } from '../engine/GameEngine.ts';
 import { migrateGuestToAccount } from '../progress/progressMigration.ts';
+import { EMPTY_PLAYER_METRICS } from '../progress/playerMetrics.ts';
 import { progressService } from '../progress/progressService.ts';
 import type { MigrationResult } from '../progress/progressTypes.ts';
 import { getSupabaseClient, isSupabaseConfigured } from '../services/supabase.ts';
@@ -80,6 +81,9 @@ export function AuthProvider({ children, engineRef }: AuthProviderProps) {
         void progressService.refreshFromRepository().then(() => {
           useGameStore.getState().replaceRecords(progressService.getDriveRecords());
         });
+      },
+      onMetricsMerged: (mergedMetrics) => {
+        useGameStore.getState().replaceMetrics(mergedMetrics);
       },
       onSettingsMerged: (merged) => {
         const store = useGameStore.getState();
@@ -266,6 +270,7 @@ export function AuthProvider({ children, engineRef }: AuthProviderProps) {
           bestRunMeters: 0,
           totalDrives: 0,
         });
+        useGameStore.getState().replaceMetrics({ ...EMPTY_PLAYER_METRICS });
       } else {
         const all = await progressService.repo.getAllSessions();
         await progressService.repo.saveSessions(

@@ -17,6 +17,13 @@ import {
   type DriveRecords,
 } from './driveRecords.ts';
 import { progressService } from '../progress/progressService.ts';
+import {
+  applyMetricsDelta,
+  loadPlayerMetrics,
+  savePlayerMetrics,
+  type MetricsDelta,
+  type PlayerMetrics,
+} from '../progress/playerMetrics.ts';
 
 interface GameUiState {
   rendererStatus: RendererStatus;
@@ -24,6 +31,7 @@ interface GameUiState {
   contextRecoveryTimedOut: boolean;
   diagnosticsOpen: boolean;
   audioOpen: boolean;
+  statsOpen: boolean;
   started: boolean;
   paused: boolean;
   cameraMode: CameraMode;
@@ -36,6 +44,7 @@ interface GameUiState {
   tiltSteeringEnabled: boolean;
   tiltMessage: string | null;
   records: DriveRecords;
+  metrics: PlayerMetrics;
   currentRunMeters: number;
   newBestReached: boolean;
   wrongWayVisible: boolean;
@@ -45,6 +54,8 @@ interface GameUiState {
   setContextRecoveryTimedOut: (timedOut: boolean) => void;
   toggleDiagnostics: () => void;
   toggleAudioPanel: () => void;
+  toggleStatsMenu: () => void;
+  setStatsOpen: (open: boolean) => void;
   setStarted: (started: boolean) => void;
   setPaused: (paused: boolean) => void;
   setCameraMode: (mode: CameraMode) => void;
@@ -58,6 +69,8 @@ interface GameUiState {
   incrementDriveCount: () => void;
   recordDistanceProgress: (prevRunMeters: number, nextRunMeters: number) => void;
   replaceRecords: (records: DriveRecords) => void;
+  recordMetricsDelta: (delta: MetricsDelta) => void;
+  replaceMetrics: (metrics: PlayerMetrics) => void;
   resetCurrentRunMeters: () => void;
   clearNewBestFlag: () => void;
   setWrongWayUi: (visible: boolean, sinisterMessage: string | null, blackoutOpacity?: number) => void;
@@ -71,6 +84,7 @@ export const useGameStore = create<GameUiState>((set) => ({
   contextRecoveryTimedOut: false,
   diagnosticsOpen: false, // Closed by default so the cockpit highway view stays minimal & cinematic
   audioOpen: false,
+  statsOpen: false,
   started: false,
   paused: false,
   cameraMode: 'chase',
@@ -83,6 +97,7 @@ export const useGameStore = create<GameUiState>((set) => ({
   tiltSteeringEnabled: false, // Must be explicitly re-enabled after permission check on iOS
   tiltMessage: null,
   records: loadDriveRecords(),
+  metrics: loadPlayerMetrics(),
   currentRunMeters: 0,
   newBestReached: false,
   wrongWayVisible: false,
@@ -103,6 +118,8 @@ export const useGameStore = create<GameUiState>((set) => ({
   setContextRecoveryTimedOut: (contextRecoveryTimedOut) => set({ contextRecoveryTimedOut }),
   toggleDiagnostics: () => set((state) => ({ diagnosticsOpen: !state.diagnosticsOpen })),
   toggleAudioPanel: () => set((state) => ({ audioOpen: !state.audioOpen })),
+  toggleStatsMenu: () => set((state) => ({ statsOpen: !state.statsOpen })),
+  setStatsOpen: (statsOpen) => set({ statsOpen }),
   setStarted: (started) => {
     if (!started) {
       void progressService.completeActiveSession();
@@ -209,6 +226,17 @@ export const useGameStore = create<GameUiState>((set) => ({
   replaceRecords: (records) => {
     saveDriveRecords(records);
     set({ records });
+  },
+  recordMetricsDelta: (delta) =>
+    set((state) => {
+      const { next, changed } = applyMetricsDelta(state.metrics, delta);
+      if (!changed) return state;
+      savePlayerMetrics(next);
+      return { metrics: next };
+    }),
+  replaceMetrics: (metrics) => {
+    savePlayerMetrics(metrics);
+    set({ metrics });
   },
   resetCurrentRunMeters: () => {
     void progressService.completeActiveSession();

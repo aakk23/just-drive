@@ -8,6 +8,7 @@ import { GhostFigure } from '../easterEgg/GhostFigure.ts';
 import { WrongWaySystem } from '../easterEgg/WrongWaySystem.ts';
 import { PhysicsWorld } from '../physics/PhysicsWorld.ts';
 import { DEFAULT_VEHICLE_CONFIG } from '../vehicle/VehicleConfig.ts';
+import type { MetricsDelta } from '../progress/playerMetrics.ts';
 import type { PlayerCarColorId } from '../vehicle/vehicleColors.ts';
 import { VehicleDynamics, type VehicleTelemetry } from '../vehicle/VehicleDynamics.ts';
 import { WeatherManager, type WeatherMode } from '../weather/WeatherManager.ts';
@@ -32,6 +33,7 @@ export interface EngineUiCallbacks {
   onDriveStarted: () => void;
   onDistanceProgress: (prevRunMeters: number, nextRunMeters: number) => void;
   onRunReset: () => void;
+  onMetricsDelta?: (delta: MetricsDelta) => void;
   onPausedChange: (paused: boolean) => void;
   onCameraModeChange: (mode: CameraMode) => void;
   onHeadlightsChange: (on: boolean) => void;
@@ -74,6 +76,13 @@ export class GameEngine {
   private validRunMeters = 0;
   private lastTelemetryMeters = 0;
   private lastRecordedRunMeters = 0;
+  private pendingReverseMeters = 0;
+  private pendingMapMeters = 0;
+  private sessionTopSpeedKmh = 0;
+  private lastFlushedTopSpeedKmh = 0;
+  private carCrashCooldownS = 0;
+  private railCrashCooldownS = 0;
+  private recentCarCrashTimerS = 0;
   private graphicsPreset: GraphicsPresetId;
   private trafficDensity: TrafficDensityId;
   private playerCarColor: PlayerCarColorId;
@@ -565,8 +574,14 @@ export class GameEngine {
         this.sceneManager.worldStreamer.update(localPos);
 
         // 2. Wrong-way detection & sinister easter-egg state machine (isolated module).
+        let nearestRoadFrame: ReturnType<typeof this.sceneManager.worldStreamer.sampleNearestRoadFrame> | null = null;
+        if (this.carCrashCooldownS > 0) this.carCrashCooldownS = Math.max(0, this.carCrashCooldownS - fixedDt);
+        if (this.railCrashCooldownS > 0) this.railCrashCooldownS = Math.max(0, this.railCrashCooldownS - fixedDt);
+        if (this.recentCarCrashTimerS > 0) this.recentCarCrashTimerS = Math.max(0, this.recentCarCrashTimerS - fixedDt);
+
         if (this.started) {
-          const { frame } = this.sceneManager.worldStreamer.sampleNearestRoadFrame(localPos);
+          nearestRoadFrame = this.sceneManager.worldStreamer.sampleNearestRoadFrame(localPos);
+          const { frame } = nearestRoadFrame;
           const spline = this.sceneManager.worldStreamer.spline;
           const straightAheadOk = this.wrongWay.isRoadAheadStraight(
             frame.s,
@@ -594,6 +609,7 @@ export class GameEngine {
           }
 
           if (wwResult.triggerEncounter) {
+            this.uiCallbacks.onMetricsDelta?.({ ghostEncounters: 1 });
             this.spawnWrongWayEncounter(frame.s, localPos);
           }
 
@@ -611,6 +627,21 @@ export class GameEngine {
           this.lastTelemetryMeters = telemetry.distanceMeters;
           if (!wwResult.suppressDistanceRecords && this.wrongWay.shouldCountDistance()) {
             this.validRunMeters += rawDelta;
+            this.pendingMapMeters += rawDelta;
+          }
+
+          // Track reverse distance & legitimate top speed (exclude encounter lock & physics spikes).
+          if (!encounterLocked) {
+            if (telemetry.forwardSpeedMs < -0.25) {
+              this.pendingReverseMeters += Math.abs(telemetry.forwardSpeedMs) * fixedDt;
+            }
+            if (
+              telemetry.forwardSpeedMs > 0 &&
+              telemetry.speedKmh <= 250 &&
+              telemetry.speedKmh > this.sessionTopSpeedKmh
+            ) {
+              this.sessionTopSpeedKmh = telemetry.speedKmh;
+            }
           }
 
           if (wwResult.triggerBlackoutReset) {
@@ -620,6 +651,7 @@ export class GameEngine {
         }
 
         // 3. Advance rare spline-following traffic (suppressed during the 10 s ghost encounter).
+        let trafficImpacted = false;
         if (!this.wrongWay.isEncounterActive()) {
           this.sceneManager.trafficManager.update(
             fixedDt,
@@ -629,12 +661,17 @@ export class GameEngine {
           const trafficStates = this.physicsWorld.syncTrafficColliders(
             this.sceneManager.trafficManager.getColliderTargets(),
           );
-          const trafficImpacted = this.sceneManager.trafficManager.applyPhysicsStates(
+          trafficImpacted = this.sceneManager.trafficManager.applyPhysicsStates(
             trafficStates,
             fixedDt,
           );
           if (trafficImpacted) {
             this.audio.playImpact(0.75);
+            if (this.started && this.carCrashCooldownS <= 0) {
+              this.carCrashCooldownS = 0.65;
+              this.recentCarCrashTimerS = 0.55;
+              this.uiCallbacks.onMetricsDelta?.({ carCrashes: 1 });
+            }
           }
           if (this.started) {
             const passEvents = this.sceneManager.trafficManager.detectPassEvents(
@@ -674,15 +711,40 @@ export class GameEngine {
         this.updatePhysicsDiagnostics(this.currTelemetry);
         this.updateWorldDiagnostics();
 
-        // Persist valid forward distance progress in ~10 m increments (wrong-way/reverse excluded).
-        if (this.started && this.validRunMeters - this.lastRecordedRunMeters >= 10) {
+        // Persist valid forward distance & buffered metrics in ~10 m increments (wrong-way/reverse excluded from records).
+        if (
+          this.started &&
+          (this.validRunMeters - this.lastRecordedRunMeters >= 10 ||
+            this.pendingReverseMeters >= 5)
+        ) {
           this.flushDistanceRecord();
         }
 
-        // Detect sudden impact deceleration (barrier/tree/traffic hit) for subtle thump audio.
+        // Detect sudden impact deceleration (barrier/tree/traffic hit) for subtle thump audio & guardrail metrics.
         const speedDrop = this.prevSpeedMs - this.currTelemetry.speedMs;
         if (!encounterLocked && speedDrop > 2.6 && this.currTelemetry.brakeApplied < 0.5) {
           this.audio.playImpact(Math.min(1, speedDrop / 9));
+        }
+        if (
+          this.started &&
+          !encounterLocked &&
+          !trafficImpacted &&
+          this.recentCarCrashTimerS <= 0 &&
+          this.railCrashCooldownS <= 0 &&
+          speedDrop > 1.8 &&
+          this.currTelemetry.brakeApplied < 0.5 &&
+          nearestRoadFrame
+        ) {
+          const rf = nearestRoadFrame.frame;
+          const roadLocal = this.sceneManager.worldStreamer.rebaser.toLocal(rf.position);
+          const lateralDist = Math.abs(
+            (localPos.x - roadLocal.x) * rf.right.x + (localPos.z - roadLocal.z) * rf.right.z,
+          );
+          // Guardrail sits at HALF_ROAD (3.6 m) + 1.55 m = 5.15 m; car corner contacts around >= 3.75 m.
+          if (lateralDist >= 3.75) {
+            this.railCrashCooldownS = 0.9;
+            this.uiCallbacks.onMetricsDelta?.({ railCrashes: 1 });
+          }
         }
         this.prevSpeedMs = this.currTelemetry.speedMs;
       }
@@ -951,6 +1013,24 @@ export class GameEngine {
     if (next > this.lastRecordedRunMeters) {
       this.uiCallbacks.onDistanceProgress(this.lastRecordedRunMeters, next);
       this.lastRecordedRunMeters = next;
+    }
+
+    const rev = this.pendingReverseMeters;
+    const mapDist = this.pendingMapMeters;
+    const topCand =
+      this.sessionTopSpeedKmh > this.lastFlushedTopSpeedKmh ? this.sessionTopSpeedKmh : 0;
+    if (rev > 0 || mapDist > 0 || topCand > 0) {
+      this.pendingReverseMeters = 0;
+      this.pendingMapMeters = 0;
+      if (topCand > 0) {
+        this.lastFlushedTopSpeedKmh = topCand;
+      }
+      this.uiCallbacks.onMetricsDelta?.({
+        reverseDistanceMeters: rev > 0 ? rev : undefined,
+        mapId: mapDist > 0 ? this.sceneManager.getScenery() : undefined,
+        mapDistanceMeters: mapDist > 0 ? mapDist : undefined,
+        topSpeedKmh: topCand > 0 ? topCand : undefined,
+      });
     }
   }
 
