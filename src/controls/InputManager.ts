@@ -37,16 +37,18 @@ export class InputManager {
     const tiltSteer = this.tilt.readSteering();
 
     const brake = Math.max(kb.brake, tch.brake);
-    // Safety rule (PRD §5.7): braking always overrides acceleration when both are pressed.
+    // Safety rule (PRD §5.7): braking always overrides acceleration & boost when both are pressed.
     const rawThrottle = Math.max(kb.throttle, tch.throttle);
     const steering = Math.max(-1, Math.min(1, kb.steering + tch.steering + tiltSteer));
     const handbrake = Math.max(kb.handbrake, tch.handbrake);
+    const rawBoost = Math.max(kb.boost ?? 0, tch.boost ?? 0);
 
     return {
       throttle: brake > 0.1 ? Math.min(rawThrottle, 1) * (1 - brake * 0.85) : rawThrottle,
       brake,
       steering,
       handbrake,
+      boost: brake > 0.1 || handbrake > 0.1 ? 0 : rawBoost,
     };
   }
 }

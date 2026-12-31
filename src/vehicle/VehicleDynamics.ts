@@ -6,6 +6,7 @@ export interface VehicleInput {
   brake: number; // 0..1
   steering: number; // -1 (left) .. +1 (right)
   handbrake: number; // 0..1
+  boost?: number; // 0..1
 }
 
 export interface WheelTelemetry {
@@ -39,6 +40,8 @@ export interface VehicleTelemetry {
   brakeApplied: number;
   absActive: boolean;
   tcsActive: boolean;
+  boostActive: boolean;
+  boostCharge: number; // 0..1
   groundedWheelCount: number;
   distanceMeters: number;
   wheels: [WheelTelemetry, WheelTelemetry, WheelTelemetry, WheelTelemetry];
@@ -101,6 +104,10 @@ export class VehicleDynamics {
   private isReversing = false;
   private shiftCooldown = 0;
   private distanceMeters = 0;
+  private boostCharge = 1;
+  private boostActive = false;
+  private boostRegenDelay = 0;
+  private boostLockedOut = false;
   private readonly prevCompressions = [0, 0, 0, 0];
   private readonly filteredCompVel = [0, 0, 0, 0];
   private readonly wheelSpinAngles = [0, 0, 0, 0];
@@ -123,7 +130,11 @@ export class VehicleDynamics {
     this.shiftCooldown = 0;
     if (!preserveDistance) {
       this.distanceMeters = 0;
+      this.boostCharge = 1;
     }
+    this.boostActive = false;
+    this.boostRegenDelay = 0;
+    this.boostLockedOut = false;
     this.prevCompressions.fill(0);
     this.filteredCompVel.fill(0);
     this.wheelSpinAngles.fill(0);
@@ -176,6 +187,7 @@ export class VehicleDynamics {
       brake: clamp(rawInput.brake, 0, 1),
       steering: clamp(rawInput.steering, -1, 1),
       handbrake: clamp(rawInput.handbrake, 0, 1),
+      boost: clamp(rawInput.boost ?? 0, 0, 1),
     };
 
     const q = chassis.rotation;
@@ -291,7 +303,34 @@ export class VehicleDynamics {
     const driveThrottle = this.isReversing ? input.brake : input.throttle;
     const serviceBrake = this.isReversing ? input.throttle : input.brake;
 
-    // Gentle torque taper & configurable max highway speed governor (default 125 km/h).
+    // Update rechargeable boost tank (only engages forward with throttle & no brake/handbrake).
+    const wantsBoost =
+      (input.boost ?? 0) > 0.1 &&
+      !this.isReversing &&
+      driveThrottle > 0.1 &&
+      serviceBrake < 0.1 &&
+      input.handbrake < 0.1;
+    if (wantsBoost && !this.boostLockedOut && this.boostCharge > 0.001) {
+      this.boostActive = true;
+      this.boostCharge = Math.max(0, this.boostCharge - this.config.boostDrainPerSec * fixedDt);
+      this.boostRegenDelay = this.config.boostRegenDelaySec;
+      if (this.boostCharge <= 0.001) {
+        this.boostCharge = 0;
+        this.boostLockedOut = true;
+      }
+    } else {
+      this.boostActive = false;
+      if (this.boostRegenDelay > 0) {
+        this.boostRegenDelay = Math.max(0, this.boostRegenDelay - fixedDt);
+      } else {
+        this.boostCharge = Math.min(1, this.boostCharge + this.config.boostRegenPerSec * fixedDt);
+      }
+      if (this.boostLockedOut && this.boostCharge >= this.config.boostMinResumeCharge) {
+        this.boostLockedOut = false;
+      }
+    }
+
+    // Gentle torque taper & configurable max highway speed governor (125 km/h normal, 185 km/h boost).
     const gearRatio = this.isReversing ? 3.2 : this.config.gearRatios[this.gear - 1] ?? 1.0;
     const rpmNorm = clamp(
       (this.rpm - this.config.idleRpm) / (this.config.redlineRpm - this.config.idleRpm),
@@ -300,17 +339,22 @@ export class VehicleDynamics {
     );
     const torqueCurve = 0.75 + 0.32 * Math.sin(rpmNorm * Math.PI * 0.85);
     const drivenWheelCount = 2; // RWD
-    const maxSpeedMs = this.config.maxSpeedKmh / 3.6;
+    const effectiveMaxKmh = this.boostActive
+      ? this.config.boostMaxSpeedKmh
+      : this.config.maxSpeedKmh;
+    const maxSpeedMs = effectiveMaxKmh / 3.6;
     const fadeStartMs = maxSpeedMs * 0.84;
     const topSpeedFade =
       this.isReversing
         ? clamp(1 - Math.abs(forwardSpeedMs) / this.config.reverseMaxSpeedMs, 0, 1)
         : clamp(1 - Math.max(0, forwardSpeedMs - fadeStartMs) / Math.max(0.5, maxSpeedMs - fadeStartMs), 0, 1);
+    const boostForceMult = this.boostActive ? this.config.boostForceMultiplier : 1.0;
 
     const perWheelDriveBase = this.isReversing
       ? (-driveThrottle * this.config.reverseForceN * topSpeedFade) / drivenWheelCount
       : (driveThrottle *
           this.config.maxEngineForceN *
+          boostForceMult *
           torqueCurve *
           (0.65 + (gearRatio / 3.45) * 0.55) *
           topSpeedFade) /
@@ -570,6 +614,8 @@ export class VehicleDynamics {
       brakeApplied: serviceBrake,
       absActive,
       tcsActive,
+      boostActive: this.boostActive,
+      boostCharge: this.boostCharge,
       groundedWheelCount,
       distanceMeters: this.distanceMeters,
       wheels: wheelTelemetryList as [WheelTelemetry, WheelTelemetry, WheelTelemetry, WheelTelemetry],

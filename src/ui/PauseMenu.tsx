@@ -269,6 +269,7 @@ export function PauseMenu({ engineRef }: PauseMenuProps) {
               <span><kbd>W</kbd><kbd>S</kbd> Drive</span>
               <span><kbd>A</kbd><kbd>D</kbd> Steer</span>
               <span><kbd>Space</kbd> Handbrake</span>
+              <span><kbd>Shift</kbd> Boost</span>
               <span><kbd>C</kbd> View</span>
               <span><kbd>L</kbd> Lights</span>
               <span><kbd>M</kbd> Mute</span>

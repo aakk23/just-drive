@@ -26,6 +26,7 @@ export class CameraManager {
   private chaseYaw = 0;
   private chaseY = 0;
   private chaseInitialized = false;
+  private currentFov = 72;
   private readonly tmpWorldPos = new THREE.Vector3();
   private readonly tmpWorldQuat = new THREE.Quaternion();
   private readonly tmpOffset = new THREE.Vector3();
@@ -71,6 +72,9 @@ export class CameraManager {
     this.swayY = 0;
     this.lookYaw = 0;
     this.chaseInitialized = false;
+    this.currentFov = 72;
+    this.camera.fov = 72;
+    this.camera.updateProjectionMatrix();
   }
 
   shiftBy(delta: { x: number; y: number; z: number }): void {
@@ -88,6 +92,16 @@ export class CameraManager {
   ): void {
     const clampedDt = Math.min(Math.max(dt, 1 / 240), 0.1);
     const smooth = 1 - Math.exp(-8 * clampedDt);
+
+    // Subtle speed-rush FOV punch within PRD §6.11 range (72° cruising -> 80° boosting).
+    const targetFov = telemetry.boostActive ? 80 : 72;
+    const fovSmooth = 1 - Math.exp(-(telemetry.boostActive ? 4.5 : 3.2) * clampedDt);
+    const nextFov = this.currentFov + (targetFov - this.currentFov) * fovSmooth;
+    if (Math.abs(nextFov - this.currentFov) > 0.02) {
+      this.currentFov = nextFov;
+      this.camera.fov = nextFov;
+      this.camera.updateProjectionMatrix();
+    }
 
     if (this.mode === 'cockpit') {
       const speedNorm = Math.min(1, telemetry.speedMs / 30);

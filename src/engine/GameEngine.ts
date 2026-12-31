@@ -562,6 +562,8 @@ export class GameEngine {
     p.pitchDeg = (telemetry.pitchRad * 180) / Math.PI;
     p.rollDeg = (telemetry.rollRad * 180) / Math.PI;
     p.distanceMeters = telemetry.distanceMeters;
+    p.boostCharge = telemetry.boostCharge;
+    p.boostActive = telemetry.boostActive;
     p.posZ = telemetry.position.z;
     p.compressionMm[0] = telemetry.wheels[0].compression * 1000;
     p.compressionMm[1] = telemetry.wheels[1].compression * 1000;
@@ -614,6 +616,8 @@ export class GameEngine {
       isCockpit,
       wiperActive: wiperState.active,
       wiperPhaseRad: wiperState.phaseRad,
+      boostActive: telemetry?.boostActive ?? false,
+      boostCharge: telemetry?.boostCharge ?? 1,
     });
 
     if (isCockpit && this.sceneManager.vehicleVisuals.usesGlbInterior() && this.renderer.threeRenderer) {

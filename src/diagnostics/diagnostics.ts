@@ -48,6 +48,8 @@ export class DiagnosticsCollector {
     pitchDeg: 0,
     rollDeg: 0,
     distanceMeters: 0,
+    boostCharge: 1,
+    boostActive: false,
     activeSegments: 0,
     currentSegmentIndex: 0,
     rebaseCount: 0,

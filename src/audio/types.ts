@@ -21,6 +21,8 @@ export interface AudioTelemetryInput {
   isCockpit: boolean;
   wiperActive: boolean;
   wiperPhaseRad: number;
+  boostActive?: boolean;
+  boostCharge?: number;
 }
 
 export interface AudioSnapshot {

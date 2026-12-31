@@ -68,6 +68,14 @@ function GasIcon() {
   );
 }
 
+function BoostIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor" aria-hidden="true">
+      <path d="M13.2 2.2 4.8 13.1h5.6l-1.6 8.7 8.4-10.9h-5.6l1.6-8.7Z" />
+    </svg>
+  );
+}
+
 interface PedalPadProps {
   action: Exclude<TouchControlAction, 'left' | 'right'>;
   ariaLabel: string;
@@ -380,24 +388,37 @@ export function TouchControls({ engineRef }: TouchControlsProps) {
       </div>
 
       <div className="touch-group touch-right">
-        <PedalPad
-          action="brake"
-          ariaLabel="Brake"
-          className="touch-btn touch-brake"
-          testId="touch-brake"
-          icon={<BrakeIcon />}
-          onPress={handlePress}
-          onRelease={handleRelease}
-        />
-        <PedalPad
-          action="throttle"
-          ariaLabel="Throttle"
-          className="touch-btn touch-gas"
-          testId="touch-throttle"
-          icon={<GasIcon />}
-          onPress={handlePress}
-          onRelease={handleRelease}
-        />
+        <div className="touch-right-stack">
+          <PedalPad
+            action="boost"
+            ariaLabel="Boost"
+            className="touch-btn touch-boost"
+            testId="touch-boost"
+            icon={<BoostIcon />}
+            onPress={handlePress}
+            onRelease={handleRelease}
+          />
+          <div className="touch-pedals-row">
+            <PedalPad
+              action="brake"
+              ariaLabel="Brake"
+              className="touch-btn touch-brake"
+              testId="touch-brake"
+              icon={<BrakeIcon />}
+              onPress={handlePress}
+              onRelease={handleRelease}
+            />
+            <PedalPad
+              action="throttle"
+              ariaLabel="Throttle"
+              className="touch-btn touch-gas"
+              testId="touch-throttle"
+              icon={<GasIcon />}
+              onPress={handlePress}
+              onRelease={handleRelease}
+            />
+          </div>
+        </div>
       </div>
     </div>
   );

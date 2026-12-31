@@ -46,10 +46,14 @@ export class AudioManager {
   private windSource: AudioBufferSourceNode | null = null;
   private windFilter: BiquadFilterNode | null = null;
   private windGain: GainNode | null = null;
+  private boostSource: AudioBufferSourceNode | null = null;
+  private boostFilter: BiquadFilterNode | null = null;
+  private boostGain: GainNode | null = null;
 
   private lastWiperCycle = -1;
   private lastImpactMs = 0;
   private lastPassMs = 0;
+  private wasBoosting = false;
   private suspendedBySystem = false;
   private disposed = false;
 
@@ -324,7 +328,26 @@ export class AudioManager {
       this.windGain.gain.setTargetAtTime(0.09 + speedNorm * 0.20, now, 0.25);
     }
 
-    // 5. Realistic filtered-noise rubber wiper swish synced to visual sweep
+    // 5. Turbo spool / boost rush + blow-off valve release burst
+    const isBoosting = Boolean(input.boostActive);
+    if (this.boostFilter && this.boostGain) {
+      this.boostFilter.frequency.setTargetAtTime(
+        isBoosting ? 1950 + speedNorm * 650 : 720,
+        now,
+        isBoosting ? 0.16 : 0.2,
+      );
+      this.boostGain.gain.setTargetAtTime(
+        isBoosting ? (input.isCockpit ? 0.20 : 0.28) : 0,
+        now,
+        isBoosting ? 0.08 : 0.12,
+      );
+    }
+    if (this.wasBoosting && !isBoosting) {
+      this.playBoostRelease();
+    }
+    this.wasBoosting = isBoosting;
+
+    // 6. Realistic filtered-noise rubber wiper swish synced to visual sweep
     if (input.isCockpit && input.wiperActive && input.rainfall > 0.06) {
       const cycle = Math.floor(input.wiperPhaseRad / Math.PI);
       if (cycle !== this.lastWiperCycle) {
@@ -332,6 +355,30 @@ export class AudioManager {
         this.playWiperSwish();
       }
     }
+  }
+
+  private playBoostRelease(): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.sfxGain || !this.pinkBuffer || ctx.state !== 'running') return;
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.pinkBuffer;
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(2400, now);
+    bp.frequency.exponentialRampToValueAtTime(980, now + 0.28);
+    bp.Q.value = 2.6;
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.16, now + 0.025);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.30);
+
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(this.sfxGain);
+    src.start(now, Math.random() * 1.4, 0.32);
   }
 
   private playWiperSwish(): void {
@@ -449,6 +496,21 @@ export class AudioManager {
       this.windGain.connect(this.ambienceGain);
       this.windSource.start();
 
+      // Turbo spool / boost airflow loop
+      this.boostSource = ctx.createBufferSource();
+      this.boostSource.buffer = this.pinkBuffer;
+      this.boostSource.loop = true;
+      this.boostFilter = ctx.createBiquadFilter();
+      this.boostFilter.type = 'bandpass';
+      this.boostFilter.frequency.value = 820;
+      this.boostFilter.Q.value = 2.2;
+      this.boostGain = ctx.createGain();
+      this.boostGain.gain.value = 0;
+      this.boostSource.connect(this.boostFilter);
+      this.boostFilter.connect(this.boostGain);
+      this.boostGain.connect(this.sfxGain);
+      this.boostSource.start();
+
       this.applyVolumes();
       this.status = ctx.state === 'running' ? 'running' : 'suspended';
     } catch (err) {
@@ -481,6 +543,7 @@ export class AudioManager {
     stopSafe(this.brakeSource);
     stopSafe(this.rainSource);
     stopSafe(this.windSource);
+    stopSafe(this.boostSource);
     this.masterGain?.disconnect();
     if (this.ctx) {
       void this.ctx.close();

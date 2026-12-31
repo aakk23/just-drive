@@ -172,4 +172,56 @@ describe('VehicleDynamics (pure TS adapter-isolated simulation)', () => {
     expect(tel!.wheels[2].longitudinalForceN).toBeLessThan(-500);
     expect(tel!.wheels[3].longitudinalForceN).toBeLessThan(-500);
   });
+
+  it('boost lifts top-speed drive force, drains charge, locks out at empty, and recharges', () => {
+    const dynNormal = new VehicleDynamics(DEFAULT_VEHICLE_CONFIG);
+    const dynBoost = new VehicleDynamics(DEFAULT_VEHICLE_CONFIG);
+    // At 125 km/h (34.72 m/s), normal drive force tapers to zero while boost keeps pulling hard!
+    const mock = createMockAdapter({ linearVelocity: { x: 0, y: 0, z: -34.7 } }, 0.61);
+
+    const normalTel = dynNormal.update(
+      1 / 60,
+      { throttle: 1, brake: 0, steering: 0, handbrake: 0, boost: 0 },
+      mock.adapter,
+    )!;
+    const boostTel = dynBoost.update(
+      1 / 60,
+      { throttle: 1, brake: 0, steering: 0, handbrake: 0, boost: 1 },
+      mock.adapter,
+    )!;
+
+    expect(boostTel.boostActive).toBe(true);
+    expect(boostTel.boostCharge).toBeLessThan(1);
+    expect(boostTel.wheels[2].longitudinalForceN).toBeGreaterThan(
+      normalTel.wheels[2].longitudinalForceN + 1500,
+    );
+
+    // Drain completely -> enters lockout and stops boosting.
+    let tel = boostTel;
+    for (let i = 0; i < 240; i += 1) {
+      tel = dynBoost.update(
+        1 / 60,
+        { throttle: 1, brake: 0, steering: 0, handbrake: 0, boost: 1 },
+        mock.adapter,
+      )!;
+    }
+    expect(tel.boostCharge).toBe(0);
+    expect(tel.boostActive).toBe(false);
+
+    // Release boost -> waits delay then recharges above resume threshold.
+    for (let i = 0; i < 160; i += 1) {
+      tel = dynBoost.update(
+        1 / 60,
+        { throttle: 1, brake: 0, steering: 0, handbrake: 0, boost: 0 },
+        mock.adapter,
+      )!;
+    }
+    expect(tel.boostCharge).toBeGreaterThan(DEFAULT_VEHICLE_CONFIG.boostMinResumeCharge);
+    const resumed = dynBoost.update(
+      1 / 60,
+      { throttle: 1, brake: 0, steering: 0, handbrake: 0, boost: 1 },
+      mock.adapter,
+    )!;
+    expect(resumed.boostActive).toBe(true);
+  });
 });

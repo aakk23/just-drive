@@ -52,6 +52,8 @@ export interface PhysicsStepDiagnostics {
   pitchDeg: number;
   rollDeg: number;
   distanceMeters: number;
+  boostCharge: number;
+  boostActive: boolean;
   activeSegments: number;
   currentSegmentIndex: number;
   rebaseCount: number;

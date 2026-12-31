@@ -11,6 +11,8 @@ interface HudReadout {
   speedKmh: number;
   gear: number;
   distanceMeters: number;
+  boostCharge: number;
+  boostActive: boolean;
 }
 
 /**
@@ -28,6 +30,8 @@ export function HUD({ engineRef }: HudProps) {
     speedKmh: 0,
     gear: 1,
     distanceMeters: 0,
+    boostCharge: 1,
+    boostActive: false,
   });
 
   useEffect(() => {
@@ -39,8 +43,10 @@ export function HUD({ engineRef }: HudProps) {
         speedKmh: p.speedKmh,
         gear: p.gear,
         distanceMeters: p.distanceMeters,
+        boostCharge: p.boostCharge,
+        boostActive: p.boostActive,
       });
-    }, 100);
+    }, 80);
     return () => window.clearInterval(id);
   }, [engineRef]);
 
@@ -50,24 +56,40 @@ export function HUD({ engineRef }: HudProps) {
 
   return (
     <div className="hud-topbar">
-      <div className="hud-chip hud-speed-chip" data-testid="hud-speed">
-        <span className="hud-speed-value">{Math.round(readout.speedKmh)}</span>
-        <span className="hud-speed-unit">KM/H</span>
-        <span className="hud-gear" data-testid="hud-gear">
-          {readout.gear < 0 ? 'R' : readout.gear}
-        </span>
-        <span
-          className="hud-odo"
-          data-testid="hud-odo"
-          title={`Best single drive: ${formatDistanceKm(records.bestRunMeters)} · Overall: ${formatDistanceKm(records.totalDistanceMeters)}`}
+      <div className="hud-cluster-left">
+        <div
+          className={`hud-chip hud-speed-chip${readout.boostActive ? ' hud-speed-boosting' : ''}`}
+          data-testid="hud-speed"
         >
-          {(readout.distanceMeters / 1000).toFixed(2)} km
-        </span>
-        {newBestReached && (
-          <span className="hud-best-badge" data-testid="hud-new-best">
-            BEST
+          <span className="hud-speed-value">{Math.round(readout.speedKmh)}</span>
+          <span className="hud-speed-unit">KM/H</span>
+          <span className="hud-gear" data-testid="hud-gear">
+            {readout.gear < 0 ? 'R' : readout.gear}
           </span>
-        )}
+          <span
+            className="hud-odo"
+            data-testid="hud-odo"
+            title={`Best single drive: ${formatDistanceKm(records.bestRunMeters)} · Overall: ${formatDistanceKm(records.totalDistanceMeters)}`}
+          >
+            {(readout.distanceMeters / 1000).toFixed(2)} km
+          </span>
+          {newBestReached && (
+            <span className="hud-best-badge" data-testid="hud-new-best">
+              BEST
+            </span>
+          )}
+        </div>
+        <div
+          className={`hud-boost-track${readout.boostActive ? ' is-active' : ''}`}
+          title="Boost (Hold Shift)"
+          aria-label={`Boost ${Math.round(readout.boostCharge * 100)}%`}
+          data-testid="hud-boost-bar"
+        >
+          <div
+            className="hud-boost-fill"
+            style={{ width: `${Math.round(Math.max(0, Math.min(1, readout.boostCharge)) * 100)}%` }}
+          />
+        </div>
       </div>
 
       <button

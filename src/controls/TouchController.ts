@@ -1,6 +1,6 @@
 import type { VehicleInput } from '../vehicle/VehicleDynamics.ts';
 
-export type TouchControlAction = 'left' | 'right' | 'throttle' | 'brake';
+export type TouchControlAction = 'left' | 'right' | 'throttle' | 'brake' | 'boost';
 
 /**
  * Multitouch-safe state tracker keyed by PointerEvent.pointerId.
@@ -41,6 +41,7 @@ export class TouchController {
     let right = 0;
     let throttle = 0;
     let brake = 0;
+    let boost = 0;
 
     for (const action of this.activePointers.values()) {
       switch (action) {
@@ -56,6 +57,9 @@ export class TouchController {
         case 'brake':
           brake = 1;
           break;
+        case 'boost':
+          boost = 1;
+          break;
       }
     }
 
@@ -64,6 +68,7 @@ export class TouchController {
       brake,
       steering: this.analogSteering !== null ? this.analogSteering : right - left,
       handbrake: 0,
+      boost,
     };
   }
 }

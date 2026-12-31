@@ -56,12 +56,14 @@ export class KeyboardController {
     const left = this.isAnyDown('KeyA', 'ArrowLeft') ? 1 : 0;
     const right = this.isAnyDown('KeyD', 'ArrowRight') ? 1 : 0;
     const handbrake = this.pressed.has('Space') ? 1 : 0;
+    const boost = this.isAnyDown('ShiftLeft', 'ShiftRight') ? 1 : 0;
 
     return {
       throttle,
       brake,
       steering: right - left, // -1 (left) .. +1 (right)
       handbrake,
+      boost,
     };
   }
 

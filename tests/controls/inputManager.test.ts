@@ -11,6 +11,7 @@ describe('InputManager (keyboard + multitouch abstraction)', () => {
       brake: 0,
       steering: -1,
       handbrake: 0,
+      boost: 0,
     });
 
     input.keyboard.setKey('KeyA', false);
@@ -21,6 +22,7 @@ describe('InputManager (keyboard + multitouch abstraction)', () => {
       brake: 0,
       steering: 1,
       handbrake: 1,
+      boost: 0,
     });
   });
 
@@ -43,6 +45,7 @@ describe('InputManager (keyboard + multitouch abstraction)', () => {
       brake: 0,
       steering: -1,
       handbrake: 0,
+      boost: 0,
     });
 
     // Release only steering pointer (pointercancel/up) — throttle must remain active.
@@ -53,6 +56,7 @@ describe('InputManager (keyboard + multitouch abstraction)', () => {
       brake: 0,
       steering: 0,
       handbrake: 0,
+      boost: 0,
     });
 
     input.touch.clear();
@@ -70,6 +74,7 @@ describe('InputManager (keyboard + multitouch abstraction)', () => {
       brake: 0,
       steering: 0.42,
       handbrake: 0,
+      boost: 0,
     });
 
     // Clamps out-of-range analog steering safely.
@@ -84,6 +89,25 @@ describe('InputManager (keyboard + multitouch abstraction)', () => {
       brake: 0,
       steering: 0,
       handbrake: 0,
+      boost: 0,
     });
+  });
+
+  it('supports Shift and touch boost and cancels boost when braking or handbraking', () => {
+    const input = new InputManager();
+    input.keyboard.setKey('KeyW', true);
+    input.keyboard.setKey('ShiftLeft', true);
+    expect(input.read().boost).toBe(1);
+
+    input.keyboard.setKey('KeyS', true);
+    expect(input.read().boost).toBe(0);
+
+    input.keyboard.setKey('KeyS', false);
+    input.keyboard.setKey('ShiftLeft', false);
+    input.touch.press(9, 'boost');
+    expect(input.read().boost).toBe(1);
+
+    input.keyboard.setKey('Space', true);
+    expect(input.read().boost).toBe(0);
   });
 });

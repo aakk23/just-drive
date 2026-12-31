@@ -24,6 +24,18 @@ export interface VehicleConfig {
   antiRollRear: number;
   /** Configurable highway top speed target (comfortable cruising: 70–110 km/h, max ~120–130 km/h). */
   maxSpeedKmh: number;
+  /** Temporary top speed target while holding Boost (Shift / mobile boost button). */
+  boostMaxSpeedKmh: number;
+  /** Engine force multiplier while Boost is active. */
+  boostForceMultiplier: number;
+  /** Charge consumed per second while Boost is held (0..1 scale). */
+  boostDrainPerSec: number;
+  /** Charge restored per second while Boost is inactive (0..1 scale). */
+  boostRegenPerSec: number;
+  /** Delay before boost begins regenerating after release. */
+  boostRegenDelaySec: number;
+  /** Minimum charge required to re-engage Boost after running empty. */
+  boostMinResumeCharge: number;
   /** Low-speed lock angle (parking/U-turns). */
   maxSteerAngleRad: number;
   /** Minimum comfortable wheel angle at top highway speed (prevents dead/locked steering above 50 km/h). */
@@ -70,6 +82,12 @@ export const DEFAULT_VEHICLE_CONFIG: VehicleConfig = {
   antiRollFront: 11_000,
   antiRollRear: 9_000,
   maxSpeedKmh: 125, // Configurable target: 120–130 km/h
+  boostMaxSpeedKmh: 185, // Exhilarating top speed while boosting
+  boostForceMultiplier: 1.85,
+  boostDrainPerSec: 0.28, // ~3.6 s continuous full burn
+  boostRegenPerSec: 0.14, // ~7.1 s full recharge
+  boostRegenDelaySec: 0.75,
+  boostMinResumeCharge: 0.18,
   maxSteerAngleRad: (30 * Math.PI) / 180,
   minHighwaySteerAngleRad: (2.6 * Math.PI) / 180, // Lively highway response (~4.1° @100, ~3.4° @125)
   escSideslipGain: 7800, // Smooth ESC prevents drifting when turning crisply at highway speed
