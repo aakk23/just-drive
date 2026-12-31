@@ -1,6 +1,10 @@
 import { useEffect, useRef } from 'react';
+import { AuthProvider } from '../auth/AuthProvider.tsx';
 import { GameEngine } from '../engine/GameEngine.ts';
 import { useGameStore } from '../state/gameStore.ts';
+import { AccountMenu } from '../ui/auth/AccountMenu.tsx';
+import { GuestMigrationDialog } from '../ui/auth/GuestMigrationDialog.tsx';
+import { LoginDialog } from '../ui/auth/LoginDialog.tsx';
 import { ContextFallback } from '../ui/ContextFallback.tsx';
 import { DiagnosticsOverlay } from '../ui/DiagnosticsOverlay.tsx';
 import { HUD } from '../ui/HUD.tsx';
@@ -66,15 +70,20 @@ export function App() {
   }, []);
 
   return (
-    <main className="app-root">
-      <canvas ref={canvasRef} className="render-canvas" data-testid="render-canvas" />
-      <StartMenu engineRef={engineRef} />
-      <HUD engineRef={engineRef} />
-      <DiagnosticsOverlay engineRef={engineRef} />
-      <TouchControls engineRef={engineRef} />
-      <PauseMenu engineRef={engineRef} />
-      <OrientationOverlay />
-      <ContextFallback />
-    </main>
+    <AuthProvider engineRef={engineRef}>
+      <main className="app-root">
+        <canvas ref={canvasRef} className="render-canvas" data-testid="render-canvas" />
+        <StartMenu engineRef={engineRef} />
+        <HUD engineRef={engineRef} />
+        <DiagnosticsOverlay engineRef={engineRef} />
+        <TouchControls engineRef={engineRef} />
+        <PauseMenu engineRef={engineRef} />
+        <OrientationOverlay />
+        <ContextFallback />
+        <LoginDialog />
+        <AccountMenu />
+        <GuestMigrationDialog />
+      </main>
+    </AuthProvider>
   );
 }

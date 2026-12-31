@@ -5,6 +5,7 @@ import { useGameStore } from '../state/gameStore.ts';
 import { GRAPHICS_PRESETS, TRAFFIC_DENSITY_PRESETS } from '../state/graphicsSettings.ts';
 import { PLAYER_CAR_COLOR_MAP } from '../vehicle/vehicleColors.ts';
 import { SCENERY_OPTIONS } from '../world/types.ts';
+import { AccountChip } from './auth/AccountChip.tsx';
 import { CarColorSwatches } from './CarColorSwatches.tsx';
 import {
   ChaseIcon,
@@ -109,8 +110,9 @@ export function StartMenu({ engineRef }: StartMenuProps) {
         </button>
       </div>
 
-      {/* Top-right collapsible Drive Setup popover */}
+      {/* Top-right account chip & collapsible Drive Setup popover */}
       <div className="start-corner-right" ref={setupRef}>
+        <AccountChip />
         <button
           type="button"
           className={`poster-pill poster-pill-setup${setupOpen ? ' is-open' : ''}`}

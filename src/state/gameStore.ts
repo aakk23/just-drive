@@ -16,6 +16,7 @@ import {
   saveDriveRecords,
   type DriveRecords,
 } from './driveRecords.ts';
+import { progressService } from '../progress/progressService.ts';
 
 interface GameUiState {
   rendererStatus: RendererStatus;
@@ -56,6 +57,7 @@ interface GameUiState {
   setTiltState: (enabled: boolean, message: string | null) => void;
   incrementDriveCount: () => void;
   recordDistanceProgress: (prevRunMeters: number, nextRunMeters: number) => void;
+  replaceRecords: (records: DriveRecords) => void;
   resetCurrentRunMeters: () => void;
   clearNewBestFlag: () => void;
   setWrongWayUi: (visible: boolean, sinisterMessage: string | null, blackoutOpacity?: number) => void;
@@ -101,9 +103,22 @@ export const useGameStore = create<GameUiState>((set) => ({
   setContextRecoveryTimedOut: (contextRecoveryTimedOut) => set({ contextRecoveryTimedOut }),
   toggleDiagnostics: () => set((state) => ({ diagnosticsOpen: !state.diagnosticsOpen })),
   toggleAudioPanel: () => set((state) => ({ audioOpen: !state.audioOpen })),
-  setStarted: (started) => set({ started }),
-  setPaused: (paused) => set({ paused }),
-  setCameraMode: (cameraMode) => set({ cameraMode }),
+  setStarted: (started) => {
+    if (!started) {
+      void progressService.completeActiveSession();
+    }
+    set({ started });
+  },
+  setPaused: (paused) => {
+    if (paused) {
+      void progressService.completeActiveSession();
+    }
+    set({ paused });
+  },
+  setCameraMode: (cameraMode) => {
+    void progressService.recordSettingPatch({ cameraMode });
+    set({ cameraMode });
+  },
   setHeadlightsOn: (headlightsOn) => set({ headlightsOn }),
   setWeatherMode: (weatherMode) => set({ weatherMode }),
   setScenery: (scenery) =>
@@ -115,6 +130,7 @@ export const useGameStore = create<GameUiState>((set) => ({
         trafficDensity: state.trafficDensity,
         playerCarColor: state.playerCarColor,
       });
+      void progressService.recordSettingPatch({ preferredMap: scenery });
       return { scenery };
     }),
   setGraphicsPreset: (graphicsPreset) =>
@@ -126,6 +142,7 @@ export const useGameStore = create<GameUiState>((set) => ({
         trafficDensity: state.trafficDensity,
         playerCarColor: state.playerCarColor,
       });
+      void progressService.recordSettingPatch({ settings: { graphicsPreset } });
       return { graphicsPreset };
     }),
   setTrafficDensity: (trafficDensity) =>
@@ -137,6 +154,7 @@ export const useGameStore = create<GameUiState>((set) => ({
         trafficDensity,
         playerCarColor: state.playerCarColor,
       });
+      void progressService.recordSettingPatch({ settings: { trafficDensity } });
       return { trafficDensity };
     }),
   setPlayerCarColor: (playerCarColor) =>
@@ -148,6 +166,7 @@ export const useGameStore = create<GameUiState>((set) => ({
         trafficDensity: state.trafficDensity,
         playerCarColor,
       });
+      void progressService.recordSettingPatch({ selectedVehicleColor: playerCarColor });
       return { playerCarColor };
     }),
   setTiltState: (tiltSteeringEnabled, tiltMessage) =>
@@ -159,6 +178,7 @@ export const useGameStore = create<GameUiState>((set) => ({
         trafficDensity: state.trafficDensity,
         playerCarColor: state.playerCarColor,
       });
+      void progressService.recordSettingPatch({ settings: { tiltSteeringEnabled } });
       return { tiltSteeringEnabled, tiltMessage };
     }),
   incrementDriveCount: () =>
@@ -168,11 +188,13 @@ export const useGameStore = create<GameUiState>((set) => ({
         totalDrives: state.records.totalDrives + 1,
       };
       saveDriveRecords(next);
+      void progressService.startDriveSession(state.scenery);
       return { records: next, currentRunMeters: 0, newBestReached: false };
     }),
   recordDistanceProgress: (prevRunMeters, nextRunMeters) =>
     set((state) => {
       const result = applyRunProgress(state.records, prevRunMeters, nextRunMeters);
+      void progressService.updateActiveSessionDistance(nextRunMeters);
       if (!result.changed) {
         return { currentRunMeters: Math.max(state.currentRunMeters, nextRunMeters) };
       }
@@ -184,7 +206,14 @@ export const useGameStore = create<GameUiState>((set) => ({
           state.newBestReached || (result.newBest && state.records.bestRunMeters >= 100),
       };
     }),
-  resetCurrentRunMeters: () => set({ currentRunMeters: 0, newBestReached: false }),
+  replaceRecords: (records) => {
+    saveDriveRecords(records);
+    set({ records });
+  },
+  resetCurrentRunMeters: () => {
+    void progressService.completeActiveSession();
+    set({ currentRunMeters: 0, newBestReached: false });
+  },
   clearNewBestFlag: () => set({ newBestReached: false }),
   setWrongWayUi: (wrongWayVisible, sinisterMessage, blackoutOpacity = 0) =>
     set((state) => {

@@ -1,0 +1,355 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import type { GameEngine } from '../engine/GameEngine.ts';
+import { migrateGuestToAccount } from '../progress/progressMigration.ts';
+import { progressService } from '../progress/progressService.ts';
+import type { MigrationResult } from '../progress/progressTypes.ts';
+import { getSupabaseClient, isSupabaseConfigured } from '../services/supabase.ts';
+import { useGameStore } from '../state/gameStore.ts';
+import { SyncCoordinator, type SyncStatusSnapshot } from '../sync/syncCoordinator.ts';
+import {
+  deleteRemoteAccount,
+  ensureUserProfile,
+  mapSupabaseUser,
+  sendEmailOtp,
+  signInWithGoogleOAuth,
+  verifyEmailOtp,
+} from './authService.ts';
+import type { AccountState, AuthUserSummary } from './authTypes.ts';
+
+interface AuthContextValue {
+  accountState: AccountState;
+  configured: boolean;
+  initializing: boolean;
+  user: AuthUserSummary | null;
+  syncStatus: SyncStatusSnapshot;
+  migrationPrompt: { pendingGuestSessions: number; guestKm: number } | null;
+  migrationBusy: boolean;
+  migrationError: string | null;
+  loginOpen: boolean;
+  accountMenuOpen: boolean;
+  openLogin: () => void;
+  closeLogin: () => void;
+  openAccountMenu: () => void;
+  closeAccountMenu: () => void;
+  dismissMigration: () => void;
+  sendOtp: (email: string) => Promise<void>;
+  verifyOtp: (email: string, code: string) => Promise<void>;
+  signInGoogle: () => Promise<void>;
+  runGuestMigration: () => Promise<MigrationResult | null>;
+  syncNow: () => Promise<void>;
+  signOut: () => Promise<void>;
+  deleteAccount: (retainLocalCopy: boolean) => Promise<void>;
+}
+
+const AuthContext = createContext<AuthContextValue | null>(null);
+
+interface AuthProviderProps {
+  children: React.ReactNode;
+  engineRef: React.RefObject<GameEngine | null>;
+}
+
+export function AuthProvider({ children, engineRef }: AuthProviderProps) {
+  const configured = isSupabaseConfigured();
+  const [accountState, setAccountState] = useState<AccountState>('guest');
+  const [initializing, setInitializing] = useState(configured);
+  const [user, setUser] = useState<AuthUserSummary | null>(null);
+  const [loginOpen, setLoginOpen] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [migrationPrompt, setMigrationPrompt] = useState<{
+    pendingGuestSessions: number;
+    guestKm: number;
+  } | null>(null);
+  const [migrationBusy, setMigrationBusy] = useState(false);
+  const [migrationError, setMigrationError] = useState<string | null>(null);
+  const [syncStatus, setSyncStatus] = useState<SyncStatusSnapshot>({
+    state: 'idle',
+    pendingCount: 0,
+    lastSyncedAt: null,
+    lastError: null,
+  });
+
+  const coordinatorRef = useRef<SyncCoordinator | null>(null);
+
+  // Always bootstrap local IndexedDB progress immediately without blocking driving!
+  useEffect(() => {
+    const coordinator = new SyncCoordinator(progressService.repo);
+    coordinatorRef.current = coordinator;
+
+    coordinator.setCallbacks({
+      onSessionsUpdated: () => {
+        void progressService.refreshFromRepository().then(() => {
+          useGameStore.getState().replaceRecords(progressService.getDriveRecords());
+        });
+      },
+      onSettingsMerged: (merged) => {
+        const store = useGameStore.getState();
+        const engine = engineRef.current;
+        if (merged.selectedVehicleColor !== store.playerCarColor) {
+          engine?.setPlayerCarColor(merged.selectedVehicleColor, false);
+          store.setPlayerCarColor(merged.selectedVehicleColor);
+        }
+        if (!store.started && merged.preferredMap !== store.scenery) {
+          engine?.setScenery(merged.preferredMap);
+          store.setScenery(merged.preferredMap);
+        }
+        if (merged.settings.graphicsPreset !== store.graphicsPreset) {
+          engine?.applyGraphicsPreset(merged.settings.graphicsPreset, false);
+        }
+        if (merged.settings.trafficDensity !== store.trafficDensity) {
+          engine?.setTrafficDensity(merged.settings.trafficDensity, false);
+        }
+      },
+    });
+
+    const unsubSync = coordinator.subscribe((snap) => setSyncStatus(snap));
+
+    void progressService.init().then(() => {
+      const derived = progressService.getDriveRecords();
+      if (derived.totalDistanceMeters > 0 || derived.totalDrives > 0) {
+        useGameStore.getState().replaceRecords(derived);
+      }
+    });
+
+    const handleOnline = () => {
+      setAccountState((prev) => (prev === 'offline_authenticated' ? 'authenticated' : prev));
+    };
+    const handleOffline = () => {
+      setAccountState((prev) => (prev === 'authenticated' ? 'offline_authenticated' : prev));
+    };
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+      unsubSync();
+      coordinator.dispose();
+      coordinatorRef.current = null;
+    };
+  }, [engineRef]);
+
+  // Wire Supabase Auth listener outside the simulation loop.
+  useEffect(() => {
+    const client = getSupabaseClient();
+    if (!client) {
+      return;
+    }
+
+    let cancelled = false;
+
+    const handleUserSession = async (nextUser: AuthUserSummary | null) => {
+      if (cancelled) return;
+      if (!nextUser) {
+        progressService.setAuthenticatedUserId(null);
+        setUser(null);
+        setAccountState('guest');
+        setMigrationPrompt(null);
+        coordinatorRef.current?.attachAccount(null, null);
+        setInitializing(false);
+        return;
+      }
+
+      progressService.setAuthenticatedUserId(nextUser.id);
+      setUser(nextUser);
+      setAccountState(navigator.onLine === false ? 'offline_authenticated' : 'authenticated');
+      setLoginOpen(false);
+      setInitializing(false);
+
+      await progressService.init();
+      const identity = progressService.getGuestIdentity();
+      if (identity && navigator.onLine !== false) {
+        await ensureUserProfile(client, nextUser).catch(() => {});
+        const existingLedger = await progressService.repo.getMigrationEntry(
+          nextUser.id,
+          identity.guestId,
+        );
+        const guestSessions = (await progressService.repo.getAllSessions()).filter(
+          (s) => s.userId === null && s.distanceKm > 0,
+        );
+        if (!existingLedger && guestSessions.length > 0) {
+          const guestKm = guestSessions.reduce((acc, s) => acc + s.distanceKm, 0);
+          setMigrationError(null);
+          setMigrationPrompt({
+            pendingGuestSessions: guestSessions.length,
+            guestKm: Math.round(guestKm * 100) / 100,
+          });
+          return;
+        }
+      }
+
+      coordinatorRef.current?.attachAccount(client, nextUser.id);
+    };
+
+    void client.auth.getSession().then(({ data }) => {
+      void handleUserSession(mapSupabaseUser(data.session?.user ?? null));
+    });
+
+    const { data: sub } = client.auth.onAuthStateChange((_event, session) => {
+      void handleUserSession(mapSupabaseUser(session?.user ?? null));
+    });
+
+    return () => {
+      cancelled = true;
+      sub.subscription.unsubscribe();
+    };
+  }, []);
+
+  const runGuestMigration = useCallback(async (): Promise<MigrationResult | null> => {
+    const client = getSupabaseClient();
+    if (!client || !user) return null;
+    setMigrationBusy(true);
+    setMigrationError(null);
+    try {
+      const result = await migrateGuestToAccount(client, progressService.repo, user.id);
+      await progressService.refreshFromRepository();
+      useGameStore.getState().replaceRecords(progressService.getDriveRecords());
+      setMigrationPrompt(null);
+      coordinatorRef.current?.attachAccount(client, user.id);
+      return result;
+    } catch (err) {
+      setMigrationError(err instanceof Error ? err.message : 'Migration failed.');
+      return null;
+    } finally {
+      setMigrationBusy(false);
+    }
+  }, [user]);
+
+  const sendOtp = useCallback(async (email: string) => {
+    const client = getSupabaseClient();
+    if (!client) throw new Error('Cloud sync is not configured yet.');
+    await sendEmailOtp(client, email);
+  }, []);
+
+  const verifyOtp = useCallback(async (email: string, code: string) => {
+    const client = getSupabaseClient();
+    if (!client) throw new Error('Cloud sync is not configured yet.');
+    await verifyEmailOtp(client, email, code);
+  }, []);
+
+  const signInGoogle = useCallback(async () => {
+    const client = getSupabaseClient();
+    if (!client) throw new Error('Cloud sync is not configured yet.');
+    await signInWithGoogleOAuth(client);
+  }, []);
+
+  const syncNow = useCallback(async () => {
+    await coordinatorRef.current?.syncNow();
+  }, []);
+
+  const signOut = useCallback(async () => {
+    const client = getSupabaseClient();
+    setAccountState('signing_out');
+    setAccountMenuOpen(false);
+    coordinatorRef.current?.attachAccount(null, null);
+    progressService.setAuthenticatedUserId(null);
+    // Preserve local progress cleanly & switch back to guest mode.
+    if (client) {
+      await client.auth.signOut().catch(() => {});
+    }
+    setUser(null);
+    setMigrationPrompt(null);
+    setAccountState('guest');
+  }, []);
+
+  const deleteAccount = useCallback(async (retainLocalCopy: boolean) => {
+    const client = getSupabaseClient();
+    if (!client || !user) return;
+    setAccountState('signing_out');
+    coordinatorRef.current?.attachAccount(null, null);
+    try {
+      await deleteRemoteAccount(client);
+      if (!retainLocalCopy) {
+        await progressService.repo.clearAllLocalProgress();
+        await progressService.refreshFromRepository();
+        useGameStore.getState().replaceRecords({
+          totalDistanceMeters: 0,
+          bestRunMeters: 0,
+          totalDrives: 0,
+        });
+      } else {
+        const all = await progressService.repo.getAllSessions();
+        await progressService.repo.saveSessions(
+          all.map((s) => ({ ...s, userId: null, syncStatus: 'local_only' as const })),
+        );
+        await progressService.refreshFromRepository();
+      }
+      await client.auth.signOut().catch(() => {});
+      progressService.setAuthenticatedUserId(null);
+      setAccountMenuOpen(false);
+      setUser(null);
+      setAccountState('guest');
+    } catch (err) {
+      setAccountState(navigator.onLine === false ? 'offline_authenticated' : 'authenticated');
+      throw err;
+    }
+  }, [user]);
+
+  const value = useMemo<AuthContextValue>(
+    () => ({
+      accountState,
+      configured,
+      initializing,
+      user,
+      syncStatus,
+      migrationPrompt,
+      migrationBusy,
+      migrationError,
+      loginOpen,
+      accountMenuOpen,
+      openLogin: () => {
+        setAccountMenuOpen(false);
+        setLoginOpen(true);
+      },
+      closeLogin: () => setLoginOpen(false),
+      openAccountMenu: () => {
+        setLoginOpen(false);
+        setAccountMenuOpen(true);
+      },
+      closeAccountMenu: () => setAccountMenuOpen(false),
+      dismissMigration: () => {
+        setMigrationPrompt(null);
+        const client = getSupabaseClient();
+        if (client && user) {
+          coordinatorRef.current?.attachAccount(client, user.id);
+        }
+      },
+      sendOtp,
+      verifyOtp,
+      signInGoogle,
+      runGuestMigration,
+      syncNow,
+      signOut,
+      deleteAccount,
+    }),
+    [
+      accountState,
+      configured,
+      initializing,
+      user,
+      syncStatus,
+      migrationPrompt,
+      migrationBusy,
+      migrationError,
+      loginOpen,
+      accountMenuOpen,
+      sendOtp,
+      verifyOtp,
+      signInGoogle,
+      runGuestMigration,
+      syncNow,
+      signOut,
+      deleteAccount,
+    ],
+  );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+// eslint-disable-next-line react-refresh/only-export-components
+export function useAuth(): AuthContextValue {
+  const ctx = useContext(AuthContext);
+  if (!ctx) {
+    throw new Error('useAuth must be used inside AuthProvider');
+  }
+  return ctx;
+}
