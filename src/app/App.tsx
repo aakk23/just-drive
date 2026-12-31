@@ -18,10 +18,11 @@ import { PauseMenu } from '../ui/PauseMenu.tsx';
 import { StartMenu } from '../ui/StartMenu.tsx';
 import { TouchControls } from '../ui/TouchControls.tsx';
 
-function StatsHubConnector() {
+function StatsHubConnector({ engineRef }: { engineRef: React.RefObject<GameEngine | null> }) {
   const { equipCosmeticRemote } = useAuth();
   return (
     <StatsDialog
+      engineRef={engineRef}
       leaderboardSlot={<LeaderboardTab />}
       onEquipTitle={(id) => void equipCosmeticRemote('title', id).catch(() => {})}
       onEquipEmblem={(id) => void equipCosmeticRemote('emblem', id).catch(() => {})}
@@ -103,7 +104,7 @@ export function App() {
         <ProfileSetupDialog />
         <AccountMenu />
         <GuestMigrationDialog />
-        <StatsHubConnector />
+        <StatsHubConnector engineRef={engineRef} />
         <AchievementToast engineRef={engineRef} />
       </main>
     </AuthProvider>

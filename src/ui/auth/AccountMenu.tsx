@@ -9,6 +9,7 @@ import {
 import { formatDistanceKm } from '../../state/driveRecords.ts';
 import { useGameStore } from '../../state/gameStore.ts';
 import { CloseIcon, PenIcon } from '../Icons.tsx';
+import { EmblemCrest } from '../EmblemCrest.tsx';
 
 function formatSyncTime(iso: string | null): string {
   if (!iso) return 'Not yet synced';
@@ -132,7 +133,7 @@ export function AccountMenu() {
           </div>
           {!nickEditing ? (
             <div className="auth-name-row">
-              <span className={`emblem-dot emblem-${equipped.emblemId}`} aria-hidden="true" />
+              <EmblemCrest emblemId={equipped.emblemId} initial={displayLabel} size={32} />
               <h2 className="auth-display-name" data-testid="account-nickname-display">
                 {displayLabel}
               </h2>

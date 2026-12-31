@@ -53,6 +53,8 @@ export interface AchievementToastItem {
   isHidden: boolean;
 }
 
+export type HubTabId = 'overview' | 'awards' | 'leaderboard' | 'account';
+
 interface GameUiState {
   rendererStatus: RendererStatus;
   statusMessage: string | null;
@@ -60,6 +62,7 @@ interface GameUiState {
   diagnosticsOpen: boolean;
   audioOpen: boolean;
   statsOpen: boolean;
+  statsTab: HubTabId;
   started: boolean;
   paused: boolean;
   cameraMode: CameraMode;
@@ -91,6 +94,8 @@ interface GameUiState {
   toggleAudioPanel: () => void;
   toggleStatsMenu: () => void;
   setStatsOpen: (open: boolean) => void;
+  setStatsTab: (tab: HubTabId) => void;
+  openStatsTab: (tab: HubTabId) => void;
   setStarted: (started: boolean) => void;
   setPaused: (paused: boolean) => void;
   setCameraMode: (mode: CameraMode) => void;
@@ -130,6 +135,7 @@ export const useGameStore = create<GameUiState>((set) => ({
   diagnosticsOpen: false, // Closed by default so the cockpit highway view stays minimal & cinematic
   audioOpen: false,
   statsOpen: false,
+  statsTab: 'overview',
   started: false,
   paused: false,
   cameraMode: 'chase',
@@ -172,6 +178,8 @@ export const useGameStore = create<GameUiState>((set) => ({
   toggleAudioPanel: () => set((state) => ({ audioOpen: !state.audioOpen })),
   toggleStatsMenu: () => set((state) => ({ statsOpen: !state.statsOpen })),
   setStatsOpen: (statsOpen) => set({ statsOpen }),
+  setStatsTab: (statsTab) => set({ statsTab }),
+  openStatsTab: (statsTab) => set({ statsOpen: true, statsTab }),
   setStarted: (started) => {
     if (!started) {
       void progressService.completeActiveSession();

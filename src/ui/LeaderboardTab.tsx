@@ -9,7 +9,11 @@ import {
   type LeaderboardResponse,
   type LeaderboardWindowId,
 } from '../progress/leaderboardTypes.ts';
+import { useGameStore } from '../state/gameStore.ts';
 import { PLAYER_CAR_COLOR_MAP, isPlayerCarColorId } from '../vehicle/vehicleColors.ts';
+import { EmblemCrest } from './EmblemCrest.tsx';
+import { getEmblemPlateClass } from './emblemCrestUtils.ts';
+import { LockIcon } from './Icons.tsx';
 
 function getSwatchHex(colorId: string): string {
   return isPlayerCarColorId(colorId) ? PLAYER_CAR_COLOR_MAP[colorId].swatchHex : '#c81d18';
@@ -20,27 +24,54 @@ function getTitleLabel(titleId: string): string | null {
   return DRIVER_TITLE_MAP[titleId].label;
 }
 
-function LeaderboardRow({ entry }: { entry: LeaderboardEntry }) {
-  const rankClass =
-    entry.rank === 1
-      ? 'lb-rank lb-rank-1'
-      : entry.rank === 2
-        ? 'lb-rank lb-rank-2'
-        : entry.rank === 3
-          ? 'lb-rank lb-rank-3'
-          : 'lb-rank';
+function PodiumCard({ entry }: { entry: LeaderboardEntry }) {
+  const rankTone = entry.rank === 1 ? 'is-gold' : entry.rank === 2 ? 'is-silver' : 'is-bronze';
   const titleLabel = getTitleLabel(entry.title_id);
+  const paintHex = getSwatchHex(entry.car_color);
 
   return (
     <div
-      className={`lb-row${entry.is_you ? ' is-you' : ''}`}
+      className={`lb-podium-card ${rankTone}${entry.is_you ? ' is-you' : ''}`}
       data-testid={entry.is_you ? 'lb-row-you' : `lb-row-${entry.rank}`}
     >
-      <span className={rankClass}>#{entry.rank}</span>
-      <span
-        className={`lb-paint-dot emblem-${entry.emblem_id || 'standard'}`}
-        style={{ backgroundColor: getSwatchHex(entry.car_color) }}
-        aria-hidden="true"
+      <div className="lb-podium-top">
+        <span className={`lb-rank lb-rank-${entry.rank}`}>#{entry.rank}</span>
+        <EmblemCrest
+          emblemId={entry.emblem_id}
+          initial={entry.display_name}
+          size={36}
+          paintHex={paintHex}
+        />
+      </div>
+      <div className="lb-podium-id">
+        <span className="lb-name-line">
+          <strong>{entry.display_name}</strong>
+          {entry.is_you && <span className="lb-you-pill">You</span>}
+        </span>
+        {titleLabel && <span className="lb-title-sub">{titleLabel}</span>}
+      </div>
+      <div className="lb-podium-val">
+        {Number(entry.value_km).toFixed(2)} <span>km</span>
+      </div>
+    </div>
+  );
+}
+
+function LeaderboardRow({ entry }: { entry: LeaderboardEntry }) {
+  const titleLabel = getTitleLabel(entry.title_id);
+  const paintHex = getSwatchHex(entry.car_color);
+
+  return (
+    <div
+      className={`lb-row${entry.is_you ? ` is-you ${getEmblemPlateClass(entry.emblem_id)}` : ''}`}
+      data-testid={entry.is_you ? 'lb-row-you' : `lb-row-${entry.rank}`}
+    >
+      <span className="lb-rank">#{entry.rank}</span>
+      <EmblemCrest
+        emblemId={entry.emblem_id}
+        initial={entry.display_name}
+        size={30}
+        paintHex={paintHex}
       />
       <div className="lb-name-col">
         <span className="lb-name-line">
@@ -55,13 +86,13 @@ function LeaderboardRow({ entry }: { entry: LeaderboardEntry }) {
 }
 
 export function LeaderboardTab() {
-  const { user, openLogin, configured } = useAuth();
+  const { user, configured } = useAuth();
+  const setStatsTab = useGameStore((s) => s.setStatsTab);
   const [board, setBoard] = useState<LeaderboardBoardId>('total_distance');
   const [windowId, setWindowId] = useState<LeaderboardWindowId>('all');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<LeaderboardResponse | null>(null);
-
   const [reloadNonce, setReloadNonce] = useState(0);
 
   useEffect(() => {
@@ -112,8 +143,13 @@ export function LeaderboardTab() {
     setWindowId(nextWindow);
   };
 
+  const entries = data?.entries ?? [];
+  const top3 = entries.slice(0, 3);
+  const rest = entries.slice(3);
+  const podiumOrder = top3.length === 3 ? [top3[1]!, top3[0]!, top3[2]!] : top3;
+  const myEntry = data?.my_entry ?? entries.find((e) => e.is_you) ?? null;
   const myOutsideTop =
-    data?.my_entry && !data.entries.some((e) => e.is_you) ? data.my_entry : null;
+    data?.my_entry && !entries.some((e) => e.is_you) ? data.my_entry : null;
 
   return (
     <div className="lb-wrap" data-testid="leaderboard-tab">
@@ -164,41 +200,62 @@ export function LeaderboardTab() {
         </div>
       </div>
 
-      <p className="lb-disclaimer">
-        Plausibility-filtered community rankings ·{' '}
-        {windowId === '30d' ? 'Live drives in last 30 days' : 'Includes migrated history'}
-      </p>
-
       {!configured && <div className="auth-error">Cloud rankings are not configured in this build.</div>}
 
       {configured && error && <div className="auth-error">{error}</div>}
 
       {!error && loading && !data && <div className="award-empty">Loading rankings…</div>}
 
-      {!error && data && data.entries.length === 0 && (
+      {!error && data && entries.length === 0 && (
         <div className="award-empty" data-testid="lb-empty">
           No qualifying drives yet for this board. Drive at least 0.5 km signed in to appear.
         </div>
       )}
 
-      {!error && data && data.entries.length > 0 && (
-        <div className="lb-list" data-testid="lb-list">
-          {data.entries.map((entry) => (
-            <LeaderboardRow key={`${entry.rank}:${entry.display_name}`} entry={entry} />
-          ))}
+      {!error && entries.length > 0 && (
+        <div className="lb-content" data-testid="lb-list">
+          <div className="lb-podium-grid">
+            {podiumOrder.map((entry) => (
+              <PodiumCard key={`${entry.rank}:${entry.display_name}`} entry={entry} />
+            ))}
+          </div>
+
+          {rest.length > 0 && (
+            <div className="lb-list">
+              {rest.map((entry) => (
+                <LeaderboardRow key={`${entry.rank}:${entry.display_name}`} entry={entry} />
+              ))}
+            </div>
+          )}
         </div>
       )}
 
-      {myOutsideTop && (
-        <LeaderboardRow entry={myOutsideTop} />
-      )}
+      {myOutsideTop && <LeaderboardRow entry={myOutsideTop} />}
 
-      {!user && (
+      {!user ? (
         <div className="lb-guest-cta" data-testid="lb-guest-cta">
-          <span>Browsing read-only as Guest. Sign in to appear on rankings.</span>
-          <button type="button" className="awards-mini-btn is-active" onClick={openLogin}>
+          <div className="lb-guest-copy">
+            <LockIcon size={14} />
+            <span>Browsing as Guest. Sign in to appear on rankings with your emblem &amp; nickname.</span>
+          </div>
+          <button
+            type="button"
+            className="awards-mini-btn is-active"
+            onClick={() => setStatsTab('account')}
+          >
             Sign In
           </button>
+        </div>
+      ) : (
+        <div className="lb-my-strip">
+          <span>
+            {myEntry
+              ? `Your position: #${myEntry.rank} · ${Number(myEntry.value_km).toFixed(2)} km`
+              : 'Drive at least 0.5 km signed in to appear on this board.'}
+          </span>
+          <span className="lb-my-disclaimer">
+            {windowId === '30d' ? 'Last 30 days' : 'Includes migrated history'}
+          </span>
         </div>
       )}
     </div>

@@ -238,13 +238,21 @@ export function StartMenu({ engineRef }: StartMenuProps) {
           <button
             type="button"
             className="poster-stats-btn"
-            onClick={() => useGameStore.getState().setStatsOpen(true)}
+            onClick={() => useGameStore.getState().openStatsTab('awards')}
             data-testid="start-btn-stats"
           >
-            Stats
+            Awards
             {unreadAwardsCount > 0 && (
               <span className="poster-stats-dot" aria-label={`${unreadAwardsCount} new awards`} />
             )}
+          </button>
+          <button
+            type="button"
+            className="poster-stats-btn"
+            onClick={() => useGameStore.getState().openStatsTab('leaderboard')}
+            data-testid="start-btn-rankings"
+          >
+            Rankings
           </button>
         </div>
 
