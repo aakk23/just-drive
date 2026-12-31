@@ -5,6 +5,7 @@ import { Haptics, ImpactStyle } from '@capacitor/haptics';
 import { StatusBar } from '@capacitor/status-bar';
 
 export type HapticKind = 'light' | 'medium' | 'heavy';
+export type GameplayHapticEvent = 'crash' | 'milestone';
 
 export const OAUTH_DEEP_LINK_SCHEME = 'com.justdrive.app';
 export const OAUTH_CALLBACK_URL = `${OAUTH_DEEP_LINK_SCHEME}://auth/callback`;
@@ -24,33 +25,47 @@ export function isNativeAndroid(): boolean {
   return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
 }
 
-/**
- * Triggers tactile haptic feedback.
- * Uses native @capacitor/haptics inside the APK and falls back to navigator.vibrate on mobile web.
- */
-export function triggerHaptic(kind: HapticKind = 'light'): void {
-  if (isNativePlatform()) {
-    const style =
-      kind === 'heavy'
-        ? ImpactStyle.Heavy
-        : kind === 'medium'
-          ? ImpactStyle.Medium
-          : ImpactStyle.Light;
-    void Haptics.impact({ style }).catch(() => {
-      // Ignore if device motor is disabled or unavailable.
-    });
-    return;
-  }
+const HAPTIC_MIN_COOLDOWN_MS = 250;
+let gameplayHapticsEnabled = false;
+let lastHapticTs = 0;
 
-  if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') {
+/**
+ * Enables or disables selective gameplay-event haptics (generic UI/button haptics remain disabled).
+ */
+export function setGameplayHapticsEnabled(enabled: boolean): void {
+  gameplayHapticsEnabled = enabled;
+}
+
+/**
+ * Central event-based gameplay haptic service (disabled by default; throttled when enabled).
+ * Never invoked for ordinary button presses, pedals, steering, or menu navigation.
+ */
+export function triggerGameplayHaptic(event: GameplayHapticEvent, kind: HapticKind = 'light'): void {
+  if (!gameplayHapticsEnabled || !isNativePlatform()) {
     return;
   }
-  try {
-    const durationMs = kind === 'heavy' ? 18 : kind === 'medium' ? 12 : 7;
-    navigator.vibrate(durationMs);
-  } catch {
-    // Ignore vibration errors (blocked by user agent or battery saver).
+  const now = Date.now();
+  if (now - lastHapticTs < HAPTIC_MIN_COOLDOWN_MS) {
+    return;
   }
+  lastHapticTs = now;
+  const style =
+    event === 'crash' || kind === 'heavy'
+      ? ImpactStyle.Heavy
+      : kind === 'medium'
+        ? ImpactStyle.Medium
+        : ImpactStyle.Light;
+  void Haptics.impact({ style }).catch(() => {
+    // Ignore if device motor is disabled or unavailable.
+  });
+}
+
+/**
+ * Generic button/control haptic helper — intentionally disabled across Android, iOS, and web
+ * to keep driving calm and free of unwanted per-press vibration.
+ */
+export function triggerHaptic(_kind: HapticKind = 'light'): void {
+  void _kind;
 }
 
 /**

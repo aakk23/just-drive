@@ -17,9 +17,11 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        registerPlugin(ApkUpdaterPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        configureWebView();
         applyImmersiveMode();
         applySteeringGestureExclusion();
     }
@@ -31,6 +33,16 @@ public class MainActivity extends BridgeActivity {
             applyImmersiveMode();
             applySteeringGestureExclusion();
         }
+    }
+
+    private void configureWebView() {
+        if (getBridge() == null || getBridge().getWebView() == null) {
+            return;
+        }
+        View webView = getBridge().getWebView();
+        // Suppress accidental OS-level view long-press / tap haptics on gameplay controls.
+        webView.setHapticFeedbackEnabled(false);
+        webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
     }
 
     private void applyImmersiveMode() {

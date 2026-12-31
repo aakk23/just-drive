@@ -1051,6 +1051,11 @@ body,
   right: max(20px, env(safe-area-inset-right));
   z-index: 22;
   appearance: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
+  outline: none;
   width: 40px;
   height: 40px;
   border-radius: 999px;
@@ -1211,6 +1216,193 @@ body,
   pointer-events: none;
 }
 
+/* Android-only in-app APK updater modal & Start Setup section */
+.update-dialog-card {
+  width: min(400px, calc(100vw - 28px));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.update-dialog-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.update-dialog-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text);
+}
+
+.update-dialog-bar {
+  margin-top: 6px;
+}
+
+.update-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.update-meta-grid > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.update-meta-label {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.update-meta-grid strong {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text);
+}
+
+.update-notes-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.update-notes-list {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: rgba(243, 241, 237, 0.86);
+}
+
+.update-progress-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.update-progress-head,
+.update-progress-sub {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.update-progress-head strong {
+  color: var(--text);
+}
+
+.update-progress-track {
+  height: 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.update-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ff3126, #ff8470);
+}
+
+.update-note-copy {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.update-note-copy.is-ok {
+  color: var(--ok);
+}
+
+.update-note-copy.is-warn {
+  color: var(--warn);
+}
+
+.update-note-copy.is-err {
+  color: var(--err);
+}
+
+.update-dialog-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.update-dialog-actions > button {
+  flex: 1;
+}
+
+.setup-updates-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.setup-updates-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.setup-updates-ver {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--text);
+}
+
+.setup-updates-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.setup-updates-banner {
+  appearance: none;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 49, 38, 0.55);
+  background: var(--accent-soft);
+  color: #ffffff;
+  font-family: var(--mono);
+  font-size: 10px;
+  cursor: pointer;
+  text-align: center;
+}
+
+.setup-updates-note {
+  font-family: var(--mono);
+  font-size: 9px;
+  color: var(--muted);
+}
+
+.setup-updates-note.is-err {
+  color: var(--err);
+}
+
 /* ========================================================================= */
 /* 4. TOUCH CONTROLS                                                         */
 /* ========================================================================= */
@@ -1224,6 +1416,10 @@ body,
   justify-content: space-between;
   align-items: flex-end;
   pointer-events: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 @media (pointer: coarse), (max-width: 900px) {
@@ -1270,9 +1466,25 @@ body,
   display: flex;
   align-items: center;
   justify-content: center;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
+  outline: none;
   /* Static radial backing instead of SVG filter: drop-shadow to avoid per-frame re-rasterization */
   background: radial-gradient(circle, rgba(6, 8, 14, 0.34) 48%, rgba(6, 8, 14, 0) 72%);
   transform: translate3d(0, 0, 0);
+}
+
+.touch-wheel-shell:focus,
+.touch-wheel-shell:focus-visible,
+.touch-slider-shell:focus,
+.touch-slider-shell:focus-visible,
+.touch-right-zone:focus,
+.touch-right-zone:focus-visible,
+.touch-btn:focus,
+.touch-btn:focus-visible {
+  outline: none;
 }
 
 .touch-wheel-shell::before {
@@ -1308,6 +1520,11 @@ body,
   cursor: ew-resize;
   border-radius: 999px;
   padding: 0 20px;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
+  outline: none;
 }
 
 .touch-slider-track {
@@ -1387,6 +1604,11 @@ body,
   pointer-events: auto;
   touch-action: none;
   padding: 10px 4px 2px 10px;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
+  outline: none;
 }
 
 .touch-group {
@@ -1410,6 +1632,7 @@ body,
 }
 
 .touch-btn {
+  appearance: none;
   touch-action: none;
   border-radius: 14px;
   border: 1.5px solid rgba(243, 241, 237, 0.26);
@@ -1419,11 +1642,13 @@ body,
   display: flex;
   align-items: center;
   justify-content: center;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
   user-select: none;
   -webkit-user-select: none;
+  outline: none;
   will-change: transform;
   transform: translate3d(0, 0, 0);
-  transition: transform 0.06s ease, background-color 0.08s ease, border-color 0.08s ease;
 }
 
 .touch-btn[data-pressed='true'] {

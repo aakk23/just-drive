@@ -8,6 +8,7 @@ import {
   registerNativeLifecycleListeners,
 } from '../platform/nativeBridge.ts';
 import { useGameStore } from '../state/gameStore.ts';
+import { useAndroidUpdaterStore } from '../updater/apkUpdateService.ts';
 import { AchievementToast } from '../ui/AchievementToast.tsx';
 import { ContextFallback } from '../ui/ContextFallback.tsx';
 import { HUD } from '../ui/HUD.tsx';
@@ -42,6 +43,9 @@ const StatsDialog = lazy(() =>
 );
 const LeaderboardTab = lazy(() =>
   import('../ui/LeaderboardTab.tsx').then((m) => ({ default: m.LeaderboardTab })),
+);
+const AndroidUpdateDialog = lazy(() =>
+  import('../ui/AndroidUpdateDialog.tsx').then((m) => ({ default: m.AndroidUpdateDialog })),
 );
 
 function LazyOverlays({ engineRef }: { engineRef: React.RefObject<GameEngine | null> }) {
@@ -97,6 +101,9 @@ function NativeLifecycleBridge({ engineRef }: { engineRef: React.RefObject<GameE
 
   useEffect(() => {
     void enterImmersiveMode();
+    if (isNativeAndroid()) {
+      void useAndroidUpdaterStore.getState().hydrate();
+    }
   }, []);
 
   useEffect(() => {
@@ -155,6 +162,11 @@ function NativeLifecycleBridge({ engineRef }: { engineRef: React.RefObject<GameE
         engine.clearTouchControls();
         if (useGameStore.getState().started && !useGameStore.getState().paused) {
           engine.setPaused(true);
+        }
+      },
+      onResumeForeground: () => {
+        if (isNativeAndroid()) {
+          void useAndroidUpdaterStore.getState().checkForUpdates({ manual: false });
         }
       },
     });
@@ -245,6 +257,11 @@ export function App() {
         <ContextFallback />
         <LazyOverlays engineRef={engineRef} />
         <NativeLifecycleBridge engineRef={engineRef} />
+        {isNativeAndroid() && (
+          <Suspense fallback={null}>
+            <AndroidUpdateDialog />
+          </Suspense>
+        )}
         <AchievementToast engineRef={engineRef} />
       </main>
     </AuthProvider>

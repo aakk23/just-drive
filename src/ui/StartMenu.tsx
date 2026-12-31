@@ -5,6 +5,7 @@ import { useGameStore } from '../state/gameStore.ts';
 import { GRAPHICS_PRESETS, TRAFFIC_DENSITY_PRESETS } from '../state/graphicsSettings.ts';
 import { PLAYER_CAR_COLOR_MAP } from '../vehicle/vehicleColors.ts';
 import { SCENERY_OPTIONS } from '../world/types.ts';
+import { useAndroidUpdaterStore } from '../updater/apkUpdateService.ts';
 import { AccountChip } from './auth/AccountChip.tsx';
 import { CarColorSwatches } from './CarColorSwatches.tsx';
 import {
@@ -39,6 +40,15 @@ export function StartMenu({ engineRef }: StartMenuProps) {
   const playerCarColor = useGameStore((s) => s.playerCarColor);
   const records = useGameStore((s) => s.records);
   const unreadAwardsCount = useGameStore((s) => s.unreadAwardsCount);
+  const updaterSupported = useAndroidUpdaterStore((s) => s.supported);
+  const updaterInstalled = useAndroidUpdaterStore((s) => s.installed);
+  const updaterManifest = useAndroidUpdaterStore((s) => s.manifest);
+  const updaterStatus = useAndroidUpdaterStore((s) => s.status);
+  const updaterPrefs = useAndroidUpdaterStore((s) => s.prefs);
+  const updaterError = useAndroidUpdaterStore((s) => s.errorMessage);
+  const checkForUpdates = useAndroidUpdaterStore((s) => s.checkForUpdates);
+  const setAutoCheckEnabled = useAndroidUpdaterStore((s) => s.setAutoCheckEnabled);
+  const openUpdateModal = useAndroidUpdaterStore((s) => s.openModal);
 
   const [setupOpen, setSetupOpen] = useState(false);
   const setupRef = useRef<HTMLDivElement | null>(null);
@@ -198,6 +208,66 @@ export function StartMenu({ engineRef }: StartMenuProps) {
                 </span>
               </button>
             </div>
+
+            {updaterSupported && (
+              <div className="setup-updates-section" data-testid="android-updates-settings">
+                <div className="setup-updates-head">
+                  <span className="setup-mini-label">App Updates</span>
+                  <span className="setup-updates-ver">
+                    {updaterInstalled
+                      ? `v${updaterInstalled.versionName} (${updaterInstalled.versionCode})`
+                      : `v${__APP_VERSION__}`}
+                  </span>
+                </div>
+                {updaterManifest &&
+                  updaterInstalled &&
+                  updaterManifest.versionCode > updaterInstalled.versionCode && (
+                    <button
+                      type="button"
+                      className="setup-updates-banner"
+                      onClick={() => {
+                        setSetupOpen(false);
+                        openUpdateModal();
+                      }}
+                    >
+                      Update v{updaterManifest.version} available
+                    </button>
+                  )}
+                {updaterStatus === 'up_to_date' && (
+                  <span className="setup-updates-note">Up to date</span>
+                )}
+                {updaterError && (
+                  <span className="setup-updates-note is-err">{updaterError}</span>
+                )}
+                <div className="setup-updates-row">
+                  <button
+                    type="button"
+                    className="setup-mini-btn"
+                    onClick={() => void checkForUpdates({ manual: true })}
+                    disabled={updaterStatus === 'checking'}
+                  >
+                    <span className="setup-mini-val">
+                      {updaterStatus === 'checking' ? 'CHECKING…' : 'CHECK'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`setup-mini-btn${updaterPrefs.autoCheckEnabled ? ' is-on' : ''}`}
+                    onClick={() => setAutoCheckEnabled(!updaterPrefs.autoCheckEnabled)}
+                  >
+                    <span className="setup-mini-label">Auto</span>
+                    <span className="setup-mini-val">
+                      {updaterPrefs.autoCheckEnabled ? 'ON' : 'OFF'}
+                    </span>
+                  </button>
+                </div>
+                {updaterPrefs.lastCheckedAt && (
+                  <span className="setup-updates-note">
+                    Checked {new Date(updaterPrefs.lastCheckedAt).toLocaleDateString()}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         )}
       </div>

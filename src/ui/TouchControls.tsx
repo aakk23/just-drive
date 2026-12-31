@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
 import type { TouchControlAction } from '../controls/TouchController.ts';
 import type { GameEngine } from '../engine/GameEngine.ts';
-import { triggerHaptic } from '../platform/nativeBridge.ts';
 import { useGameStore } from '../state/gameStore.ts';
 import { BoostIcon, BrakePedalIcon, GasPedalIcon } from './Icons.tsx';
 
@@ -97,7 +96,6 @@ export function TouchControls({ engineRef }: TouchControlsProps) {
   const lastAngleRadRef = useRef<number>(0);
   const wheelDegRef = useRef<number>(0);
   const sliderPxRef = useRef<number>(0);
-  const wasFullLockRef = useRef<boolean>(false);
 
   const visualRafRef = useRef<number | null>(null);
   const springRafRef = useRef<number | null>(null);
@@ -161,6 +159,15 @@ export function TouchControls({ engineRef }: TouchControlsProps) {
     if (br) next.brake = br;
     if (th) next.throttle = th;
     pedalRectsRef.current = next;
+  }, []);
+
+  const refreshSteerCenter = useCallback(() => {
+    const el = steerShellRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      centerRef.current = { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.5 };
+    }
   }, []);
 
   const syncPedalVisuals = useCallback(() => {
@@ -270,7 +277,6 @@ export function TouchControls({ engineRef }: TouchControlsProps) {
   const resetSteeringImmediate = useCallback(() => {
     stopSteeringRafs();
     activeSteerPointerRef.current = null;
-    wasFullLockRef.current = false;
     wheelDegRef.current = 0;
     sliderPxRef.current = 0;
     flushVisualFrame();
@@ -287,10 +293,10 @@ export function TouchControls({ engineRef }: TouchControlsProps) {
     }
     e.preventDefault();
     stopSteeringRafs();
-    const rect = e.currentTarget.getBoundingClientRect();
-    const cx = rect.left + rect.width * 0.5;
-    const cy = rect.top + rect.height * 0.5;
-    centerRef.current = { x: cx, y: cy };
+    if (centerRef.current.x === 0 && centerRef.current.y === 0) {
+      refreshSteerCenter();
+    }
+    const { x: cx, y: cy } = centerRef.current;
     dragAnchorXRef.current = e.clientX;
     dragStartDegRef.current = wheelDegRef.current;
     lastPointRef.current = { x: e.clientX, y: e.clientY };
@@ -320,57 +326,55 @@ export function TouchControls({ engineRef }: TouchControlsProps) {
     }
     e.preventDefault();
 
+    const coalesced =
+      typeof e.nativeEvent.getCoalescedEvents === 'function'
+        ? e.nativeEvent.getCoalescedEvents()
+        : null;
+    const samples: ReadonlyArray<{ clientX: number; clientY: number }> =
+      coalesced && coalesced.length > 0 ? coalesced : [e];
+
     if (steeringStyle === 'slider') {
-      const nextPx = clamp(e.clientX - centerRef.current.x, -SLIDER_MAX_TRAVEL_PX, SLIDER_MAX_TRAVEL_PX);
+      const last = samples[samples.length - 1]!;
+      const nextPx = clamp(last.clientX - centerRef.current.x, -SLIDER_MAX_TRAVEL_PX, SLIDER_MAX_TRAVEL_PX);
       sliderPxRef.current = nextPx;
-      const steer = sliderOffsetToSteer(nextPx);
-      const atLock = Math.abs(steer) >= 0.99;
-      if (atLock && !wasFullLockRef.current) {
-        triggerHaptic('light');
-      }
-      wasFullLockRef.current = atLock;
-      engineRef.current?.setTouchSteering(steer);
+      engineRef.current?.setTouchSteering(sliderOffsetToSteer(nextPx));
       scheduleVisualUpdate();
       return;
     }
 
-    let nextDeg: number;
+    let nextDeg = wheelDegRef.current;
 
     if (steeringStyle === 'wheel_drag') {
-      const deltaX = e.clientX - dragAnchorXRef.current;
+      const last = samples[samples.length - 1]!;
+      const deltaX = last.clientX - dragAnchorXRef.current;
       nextDeg = clamp(
         dragStartDegRef.current + (deltaX / WHEEL_DRAG_FULL_LOCK_PX) * MAX_WHEEL_DEG,
         -MAX_WHEEL_DEG,
         MAX_WHEEL_DEG,
       );
     } else {
-      // Upgraded Analog Wheel: smoothly blend angular tracking (outer rim) with linear horizontal
-      // drag near the hub (r < 28 px) to eliminate the atan2 center dead-hole spike.
+      // Upgraded Analog Wheel: process every coalesced sub-frame sample and smoothly blend
+      // angular tracking (outer rim) with linear horizontal drag near the hub (r < 28 px).
       const { x: cx, y: cy } = centerRef.current;
-      const dx = e.clientX - cx;
-      const dy = e.clientY - cy;
-      const dist = Math.hypot(dx, dy);
-      const linearDeltaDeg = ((e.clientX - lastPointRef.current.x) / WHEEL_DRAG_FULL_LOCK_PX) * MAX_WHEEL_DEG;
-      const angle = Math.atan2(dy, dx);
-      const angularDeltaDeg = (wrapAngleRad(angle - lastAngleRadRef.current) * 180) / Math.PI;
-      lastPointRef.current = { x: e.clientX, y: e.clientY };
-      lastAngleRadRef.current = angle;
+      for (const pt of samples) {
+        const dx = pt.clientX - cx;
+        const dy = pt.clientY - cy;
+        const dist = Math.hypot(dx, dy);
+        const linearDeltaDeg = ((pt.clientX - lastPointRef.current.x) / WHEEL_DRAG_FULL_LOCK_PX) * MAX_WHEEL_DEG;
+        const angle = Math.atan2(dy, dx);
+        const angularDeltaDeg = (wrapAngleRad(angle - lastAngleRadRef.current) * 180) / Math.PI;
+        lastPointRef.current = { x: pt.clientX, y: pt.clientY };
+        lastAngleRadRef.current = angle;
 
-      const angularWeight = clamp(dist / WHEEL_HUB_BLEND_RADIUS_PX, 0, 1);
-      const blendedDelta = angularDeltaDeg * angularWeight + linearDeltaDeg * (1 - angularWeight);
-      nextDeg = clamp(wheelDegRef.current + blendedDelta, -MAX_WHEEL_DEG, MAX_WHEEL_DEG);
+        const angularWeight = clamp(dist / WHEEL_HUB_BLEND_RADIUS_PX, 0, 1);
+        const blendedDelta = angularDeltaDeg * angularWeight + linearDeltaDeg * (1 - angularWeight);
+        nextDeg = clamp(nextDeg + blendedDelta, -MAX_WHEEL_DEG, MAX_WHEEL_DEG);
+      }
     }
 
     wheelDegRef.current = nextDeg;
-    const steer = degToNormalizedSteer(nextDeg);
-    const atLock = Math.abs(steer) >= 0.99;
-    if (atLock && !wasFullLockRef.current) {
-      triggerHaptic('light');
-    }
-    wasFullLockRef.current = atLock;
-
     // Push raw target steering directly; VehicleDynamics owns physics smoothing (single smoothing stage).
-    engineRef.current?.setTouchSteering(steer);
+    engineRef.current?.setTouchSteering(degToNormalizedSteer(nextDeg));
     scheduleVisualUpdate();
   };
 
@@ -380,25 +384,21 @@ export function TouchControls({ engineRef }: TouchControlsProps) {
     }
     e.preventDefault();
     activeSteerPointerRef.current = null;
-    wasFullLockRef.current = false;
     if (steerShellRef.current) {
       delete steerShellRef.current.dataset.active;
     }
     startSpringReturn();
   };
 
-  // --- Shared right-side pedal tracking zone handlers (no per-button pointer capture) ---
+  // --- Shared right-side pedal tracking zone handlers (zero forced reflows, zero button haptics) ---
   const handlePedalZoneDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
-    refreshPedalRects();
+    if (!pedalRectsRef.current.throttle) {
+      refreshPedalRects();
+    }
     const zone = hitTestPedal(e.clientX, e.clientY, null);
     pedalPointersRef.current.set(e.pointerId, zone);
     engineRef.current?.setTouchActions(e.pointerId, pedalZoneToActions(zone));
-    if (zone === 'boost') {
-      triggerHaptic('medium');
-    } else if (zone !== null) {
-      triggerHaptic('light');
-    }
     syncPedalVisuals();
   };
 
@@ -414,11 +414,6 @@ export function TouchControls({ engineRef }: TouchControlsProps) {
     }
     pedalPointersRef.current.set(e.pointerId, nextZone);
     engineRef.current?.setTouchActions(e.pointerId, pedalZoneToActions(nextZone));
-    if (nextZone === 'boost') {
-      triggerHaptic('medium');
-    } else if (nextZone !== null && prevZone === null) {
-      triggerHaptic('light');
-    }
     syncPedalVisuals();
   };
 
@@ -445,6 +440,7 @@ export function TouchControls({ engineRef }: TouchControlsProps) {
     };
     const handleResize = () => {
       refreshPedalRects();
+      refreshSteerCenter();
     };
 
     window.addEventListener('blur', clearAll);
@@ -458,16 +454,22 @@ export function TouchControls({ engineRef }: TouchControlsProps) {
       document.removeEventListener('visibilitychange', handleVisibility);
       clearAll();
     };
-  }, [clearAllPedals, engineRef, refreshPedalRects, resetSteeringImmediate]);
+  }, [clearAllPedals, engineRef, refreshPedalRects, refreshSteerCenter, resetSteeringImmediate]);
 
   useEffect(() => {
     if (paused || !started) {
       resetSteeringImmediate();
       clearAllPedals();
-    } else {
-      refreshPedalRects();
+      pedalRectsRef.current = {};
+      centerRef.current = { x: 0, y: 0 };
+      return;
     }
-  }, [clearAllPedals, paused, refreshPedalRects, resetSteeringImmediate, started, steeringStyle]);
+    const raf = window.requestAnimationFrame(() => {
+      refreshPedalRects();
+      refreshSteerCenter();
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [clearAllPedals, paused, refreshPedalRects, refreshSteerCenter, resetSteeringImmediate, started, steeringStyle]);
 
   if (!started || paused) {
     return null;
