@@ -191,6 +191,7 @@ export class TrafficManager {
     state: TrafficVehicleState;
     mesh: THREE.Group;
     currentSpeedMs: number;
+    blocked: boolean;
     ticksAlive: number;
     recoveryGraceTimer: number;
     impactCooldownS: number;
@@ -387,7 +388,9 @@ export class TrafficManager {
 
       // Feedforward yaw-rate and centripetal acceleration keep dynamic cars locked to their lane
       // through tight Mountain Pass 180° hairpins without triggering false impact states.
-      const driveActive = a.state.impactedTimer <= 0;
+      // When impacted or blocked by the player/another car ahead, disable bulldoze drive so it
+      // waits calmly instead of pushing through obstacles.
+      const driveActive = a.state.impactedTimer <= 0 && !a.blocked;
       const targetYawRate = driveActive ? f.curvature * a.state.direction * a.currentSpeedMs : 0;
       const centripetalMag = driveActive ? a.currentSpeedMs * a.currentSpeedMs * f.curvature : 0;
       const targetAccel: Vec3 = {
@@ -464,10 +467,10 @@ export class TrafficManager {
           )
         : 0;
 
-      // Only trigger impact release on a real new collision impulse (never during recovery
-      // or sharp mountain U-turns!).
+      // Only trigger impact release on a real new collision impulse (never during recovery,
+      // calm blocked waiting, or sharp mountain U-turns!).
       const recovering = wasImpacted || entry.recoveryGraceTimer > 0;
-      const hitDetected = recovering
+      const hitDetected = recovering || entry.blocked
         ? !wasImpacted && entry.ticksAlive > 6 && deltaV > 4.8
         : distErr > 1.85 || yawErr > 0.35 || (entry.ticksAlive > 6 && deltaV > 3.2);
 
@@ -488,7 +491,7 @@ export class TrafficManager {
 
       const slopePitch = Math.asin(Math.max(-0.22, Math.min(0.22, f.tangent.y))) * entry.state.direction;
       const meshY =
-        wasImpacted || entry.recoveryGraceTimer > 0
+        wasImpacted || entry.recoveryGraceTimer > 0 || entry.blocked
           ? phys.position.y - (TRAFFIC_BODY_CENTER_OFFSET_Y - 0.34)
           : f.position.y + this.rebaser.offset.y + 0.34;
       entry.mesh.position.set(phys.position.x, meshY, phys.position.z);
@@ -541,27 +544,89 @@ export class TrafficManager {
         }
         let nearestGap = Infinity;
         let leadSpeed = entry.state.speedMs;
+        const f = this.sampleFrameAtS(entry.state.arcLengthS);
+        const fwdX = f.tangent.x * entry.state.direction;
+        const fwdZ = f.tangent.z * entry.state.direction;
+        const rx = f.right.x;
+        const rz = f.right.z;
+        const ex = entry.mesh.position.x;
+        const ey = entry.mesh.position.y;
+        const ez = entry.mesh.position.z;
 
-        for (const other of sorted) {
-          if (other === entry || other.state.direction !== entry.state.direction) {
-            continue;
+        // 1. Yield to the player car when it blocks this traffic car's lane ahead (or is pressed
+        // right against a recovering car). Normal adjacent-lane separation is ~3.6 m > 2.9 m,
+        // so oncoming traffic keeps cruising smoothly past you when you stay in your lane.
+        const pdx = playerLocalPos.x - ex;
+        const pdy = Math.abs(playerLocalPos.y - ey);
+        const pdz = playerLocalPos.z - ez;
+        let playerTouching = false;
+        if (pdy < 3.5) {
+          const pForward = pdx * fwdX + pdz * fwdZ;
+          const pLateral = Math.abs(pdx * rx + pdz * rz);
+          const pDist = Math.hypot(pdx, pdz);
+          if (entry.recoveryGraceTimer > 0 && pDist < 5.5) {
+            playerTouching = true;
           }
-          const gap = (other.state.arcLengthS - entry.state.arcLengthS) * entry.state.direction;
-          if (gap > 0 && gap < nearestGap) {
-            nearestGap = gap;
-            leadSpeed = other.state.impactedTimer > 0 ? 0 : other.currentSpeedMs;
+          if (pForward > 0 && pForward < SAFE_FOLLOW_DIST_M && pLateral < 2.9) {
+            if (pForward < nearestGap) {
+              nearestGap = pForward;
+              leadSpeed = 0;
+            }
           }
         }
 
-        if (nearestGap < MIN_GAP_M) {
-          targetSpeed = 0;
+        // 2. Yield to other traffic cars ahead in the same lane OR any crashed/stopped car
+        // overlapping physically across this lane (even if spun from the opposite direction).
+        for (const other of sorted) {
+          if (other === entry) continue;
+          if (other.state.direction === entry.state.direction) {
+            const gap = (other.state.arcLengthS - entry.state.arcLengthS) * entry.state.direction;
+            if (gap > 0 && gap < nearestGap) {
+              nearestGap = gap;
+              leadSpeed =
+                other.state.impactedTimer > 0 || other.blocked ? 0 : other.currentSpeedMs;
+            }
+          } else {
+            // Check physical cross-lane overlap for stopped/impacted opposing cars.
+            const odx = other.mesh.position.x - ex;
+            const ody = Math.abs(other.mesh.position.y - ey);
+            const odz = other.mesh.position.z - ez;
+            if (ody < 3.5) {
+              const oForward = odx * fwdX + odz * fwdZ;
+              const oLateral = Math.abs(odx * rx + odz * rz);
+              if (
+                oForward > 0 &&
+                oForward < SAFE_FOLLOW_DIST_M &&
+                oLateral < 2.9 &&
+                (other.state.impactedTimer > 0 || other.blocked || other.currentSpeedMs < 2)
+              ) {
+                if (oForward < nearestGap) {
+                  nearestGap = oForward;
+                  leadSpeed = 0;
+                }
+              }
+            }
+          }
+        }
+
+        const isHardBlocked = playerTouching || nearestGap < MIN_GAP_M;
+        entry.blocked = isHardBlocked;
+        if (isHardBlocked) {
+          entry.currentSpeedMs = Math.max(0, entry.currentSpeedMs - dt * 18);
         } else if (nearestGap < SAFE_FOLLOW_DIST_M) {
           const t = (nearestGap - MIN_GAP_M) / (SAFE_FOLLOW_DIST_M - MIN_GAP_M);
           targetSpeed = Math.min(entry.state.speedMs, leadSpeed * (0.45 + 0.55 * t));
+          entry.currentSpeedMs += (targetSpeed - entry.currentSpeedMs) * Math.min(1, dt * 6);
+        } else {
+          entry.currentSpeedMs += (targetSpeed - entry.currentSpeedMs) * Math.min(1, dt * 6);
         }
 
-        entry.currentSpeedMs += (targetSpeed - entry.currentSpeedMs) * Math.min(1, dt * 6);
-        entry.state.arcLengthS += entry.state.direction * entry.currentSpeedMs * dt;
+        // Only advance target position along the spline when not actively blocked.
+        if (!isHardBlocked) {
+          entry.state.arcLengthS += entry.state.direction * entry.currentSpeedMs * dt;
+        }
+      } else {
+        entry.blocked = true;
       }
 
       const deltaS = entry.state.arcLengthS - playerApproxS;
@@ -571,7 +636,7 @@ export class TrafficManager {
         continue;
       }
 
-      if (entry.state.impactedTimer <= 0) {
+      if (entry.state.impactedTimer <= 0 && !entry.blocked) {
         this.placeMeshAtArcLength(entry.mesh, entry.state);
       }
     }
@@ -641,6 +706,7 @@ export class TrafficManager {
           state,
           mesh,
           currentSpeedMs: initialSpeedMs,
+          blocked: false,
           ticksAlive: 0,
           recoveryGraceTimer: 0,
           impactCooldownS: 0,

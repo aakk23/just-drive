@@ -512,4 +512,76 @@ describe('TrafficManager (rare spline-following ambient traffic)', () => {
 
     tm.dispose();
   });
+
+  it('yields and disables drive force when the player or a crashed opposing car blocks the lane ahead', () => {
+    const spline = new RoadSpline(20261225);
+    const rebaser = new OriginRebaser();
+    const tm = new TrafficManager(spline, rebaser, 20261225);
+
+    tm.update(0.1, 1, { x: 0, y: 0, z: 0 });
+    const car = tm.getActiveStates()[0]!;
+    const t0 = tm.getColliderTargets()[0]!;
+    expect(t0.driveEnabled).toBe(true);
+
+    // Compute exact road forward & right vectors at this car's position.
+    const segIdx = Math.floor(car.arcLengthS / 200);
+    const frames = spline.sampleSegmentFrames(segIdx);
+    const localIdx = Math.min(
+      frames.length - 1,
+      Math.max(0, Math.round(((car.arcLengthS - segIdx * 200) / 200) * (frames.length - 1))),
+    );
+    const f = frames[localIdx]!;
+    const fwdX = f.tangent.x * car.direction;
+    const fwdZ = f.tangent.z * car.direction;
+
+    // 1. Player parked 9 m directly ahead in the SAME lane => traffic MUST yield & disable driveEnabled.
+    const blockingPlayer = {
+      x: t0.targetPos.x + fwdX * 9,
+      y: t0.targetPos.y,
+      z: t0.targetPos.z + fwdZ * 9,
+    };
+    const startS = car.arcLengthS;
+    tm.update(1 / 60, 1, blockingPlayer);
+    expect(tm.getColliderTargets()[0]!.driveEnabled).toBe(false);
+    expect(tm.getActiveStates()[0]!.arcLengthS).toBe(startS);
+
+    // 2. Player moves cleanly into the ADJACENT lane (3.6 m laterally) => traffic resumes driving!
+    const adjacentPlayer = {
+      x: blockingPlayer.x + f.right.x * -car.direction * 3.6,
+      y: blockingPlayer.y,
+      z: blockingPlayer.z + f.right.z * -car.direction * 3.6,
+    };
+    tm.update(1 / 60, 1, adjacentPlayer);
+    expect(tm.getColliderTargets()[0]!.driveEnabled).toBe(true);
+
+    // 3. After a collision, while player is pressed right beside the recovering car (< 5.5 m),
+    // traffic stays held instead of shoving the player sideways.
+    const nearPlayer = { x: t0.targetPos.x + 2.2, y: t0.targetPos.y, z: t0.targetPos.z };
+    tm.applyPhysicsStates(
+      [
+        {
+          id: t0.id,
+          position: { x: t0.targetPos.x + 2.5, y: t0.targetPos.y, z: t0.targetPos.z },
+          yaw: t0.targetYaw + 0.5,
+          linearVelocity: { x: 0, y: 0, z: 0 },
+        },
+      ],
+      1 / 60,
+    );
+    tm.applyPhysicsStates(
+      [
+        {
+          id: t0.id,
+          position: { x: t0.targetPos.x + 2.5, y: t0.targetPos.y, z: t0.targetPos.z },
+          yaw: t0.targetYaw + 0.5,
+          linearVelocity: { x: 0, y: 0, z: 0 },
+        },
+      ],
+      4.0,
+    );
+    tm.update(1 / 60, 1, nearPlayer);
+    expect(tm.getColliderTargets()[0]!.driveEnabled).toBe(false);
+
+    tm.dispose();
+  });
 });
