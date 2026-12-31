@@ -10,6 +10,12 @@ import {
   TRAFFIC_DENSITY_PRESETS,
   type TrafficDensityId,
 } from '../state/graphicsSettings.ts';
+import {
+  TRAFFIC_CAR_COLOR_MAP,
+  isExactTrafficPaintMaterialName,
+  pickTrafficColor,
+  type TrafficCarColorId,
+} from '../vehicle/vehicleColors.ts';
 import { createSeededRandom, type RoadSpline } from '../world/RoadSpline.ts';
 import type { OriginRebaser } from '../world/OriginRebaser.ts';
 import {
@@ -27,6 +33,7 @@ export interface TrafficVehicleState {
   laneOffset: number;
   speedMs: number;
   impactedTimer: number; // > 0 after player collision so physics drives spin/deflection
+  colorId: TrafficCarColorId;
 }
 
 export interface TrafficColliderTargetInput {
@@ -65,6 +72,42 @@ interface LoadedTrafficTemplate {
   geometries: THREE.BufferGeometry[];
   materials: THREE.Material[];
   envMaterials: THREE.MeshStandardMaterial[];
+  paintMaterial: THREE.MeshStandardMaterial | null;
+  paintVariantCache: Map<TrafficCarColorId, THREE.MeshStandardMaterial>;
+}
+
+/**
+ * Replaces only references matching `basePaintMaterial` inside a cloned traffic vehicle
+ * hierarchy with the cached per-colour material variant. Handles both single materials and
+ * material arrays while leaving glass, lights, wheels, interior, and trim shared & untouched.
+ */
+export function applyTrafficPaintMaterial(
+  root: THREE.Object3D,
+  basePaintMaterial: THREE.MeshStandardMaterial,
+  variantMaterial: THREE.MeshStandardMaterial,
+): number {
+  let replaced = 0;
+  root.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    if (Array.isArray(obj.material)) {
+      let changed = false;
+      const next = obj.material.map((m) => {
+        if (m === basePaintMaterial) {
+          changed = true;
+          replaced += 1;
+          return variantMaterial;
+        }
+        return m;
+      });
+      if (changed) {
+        obj.material = next;
+      }
+    } else if (obj.material === basePaintMaterial) {
+      obj.material = variantMaterial;
+      replaced += 1;
+    }
+  });
+  return replaced;
 }
 
 const TRAFFIC_MODEL_SPECS: readonly TrafficModelSpec[] = [
@@ -128,7 +171,7 @@ export class TrafficManager {
   private readonly tailHaloGeo: THREE.PlaneGeometry;
   private readonly beamGeo: THREE.PlaneGeometry;
 
-  private readonly bodyMat: THREE.MeshLambertMaterial;
+  private readonly fallbackBodyMats = new Map<TrafficCarColorId, THREE.MeshLambertMaterial>();
   private readonly headCoronaTex: THREE.CanvasTexture | null;
   private readonly tailHaloTex: THREE.CanvasTexture | null;
   private readonly beamTex: THREE.CanvasTexture | null;
@@ -153,6 +196,7 @@ export class TrafficManager {
   private readonly frameCache = new Map<number, RoadFrame[]>();
   private nextId = 1;
   private nextSpawnAheadS = 260;
+  private lastSpawnedColor: TrafficCarColorId | null = null;
   private density: TrafficDensityId = 'rare';
 
   constructor(
@@ -170,8 +214,6 @@ export class TrafficManager {
     this.tailHaloGeo = new THREE.PlaneGeometry(0.86, 0.36);
     this.beamGeo = new THREE.PlaneGeometry(7.2, 24);
     this.beamGeo.rotateX(-Math.PI / 2);
-
-    this.bodyMat = new THREE.MeshLambertMaterial({ color: '#263245' });
 
     const hasDom = typeof document !== 'undefined';
     this.headCoronaTex = hasDom ? createHeadlightCoronaTexture() : null;
@@ -217,6 +259,11 @@ export class TrafficManager {
         m.envMapIntensity = envMap ? 0.72 : 0;
         m.needsUpdate = true;
       }
+      for (const m of tpl.paintVariantCache.values()) {
+        m.envMap = envMap;
+        m.envMapIntensity = envMap ? 0.72 : 0;
+        m.needsUpdate = true;
+      }
     }
   }
 
@@ -240,6 +287,7 @@ export class TrafficManager {
         const geometries: THREE.BufferGeometry[] = [];
         const materials: THREE.Material[] = [];
         const envMaterials: THREE.MeshStandardMaterial[] = [];
+        let paintMaterial: THREE.MeshStandardMaterial | null = null;
 
         model.traverse((obj) => {
           if (!(obj instanceof THREE.Mesh)) return;
@@ -260,6 +308,12 @@ export class TrafficManager {
                 m.transparent = true;
                 m.opacity = 0.36;
                 m.depthWrite = false;
+              } else if (isExactTrafficPaintMaterialName(m.name)) {
+                m.roughness = Math.max(0.26, m.roughness);
+                m.envMap = this.envTexture;
+                m.envMapIntensity = this.envTexture ? 0.72 : 0;
+                envMaterials.push(m);
+                paintMaterial = m;
               } else if (nm.includes('carpaint')) {
                 m.roughness = Math.max(0.26, m.roughness);
                 m.envMap = this.envTexture;
@@ -290,7 +344,15 @@ export class TrafficManager {
         model.position.set(-sCenter.x, -sBox.min.y - 0.34, -sCenter.z);
 
         wrapper.add(model);
-        this.templates.push({ spec, scene: wrapper, geometries, materials, envMaterials });
+        this.templates.push({
+          spec,
+          scene: wrapper,
+          geometries,
+          materials,
+          envMaterials,
+          paintMaterial,
+          paintVariantCache: new Map(),
+        });
         this.upgradeFallbackMeshes();
       } catch {
         // Keep graceful low-poly fallback if any traffic GLB fails to load.
@@ -494,6 +556,19 @@ export class TrafficManager {
             ? 20 + this.rand() * 8
             : 21 + this.rand() * 5;
 
+        // Avoid repeating immediately adjacent vehicle colours whenever practical.
+        const avoidColors = new Set<TrafficCarColorId>();
+        if (this.lastSpawnedColor !== null) {
+          avoidColors.add(this.lastSpawnedColor);
+        }
+        for (const other of this.active) {
+          if (Math.abs(other.state.arcLengthS - spawnS) < 250) {
+            avoidColors.add(other.state.colorId);
+          }
+        }
+        const colorId = pickTrafficColor(this.rand, avoidColors);
+        this.lastSpawnedColor = colorId;
+
         const state: TrafficVehicleState = {
           id: this.nextId++,
           arcLengthS: spawnS,
@@ -501,8 +576,9 @@ export class TrafficManager {
           laneOffset,
           speedMs,
           impactedTimer: 0,
+          colorId,
         };
-        const mesh = this.createVehicleMesh(direction);
+        const mesh = this.createVehicleMesh(direction, colorId);
         this.placeMeshAtArcLength(mesh, state);
         this.group.add(mesh);
         this.active.push({
@@ -538,8 +614,12 @@ export class TrafficManager {
     this.headCoronaMat.needsUpdate = true;
     this.tailHaloMat.needsUpdate = true;
     this.beamMat.needsUpdate = true;
+    for (const m of this.fallbackBodyMats.values()) {
+      m.needsUpdate = true;
+    }
     for (const tpl of this.templates) {
       for (const m of tpl.materials) m.needsUpdate = true;
+      for (const m of tpl.paintVariantCache.values()) m.needsUpdate = true;
     }
   }
 
@@ -646,6 +726,7 @@ export class TrafficManager {
     this.active.length = 0;
     this.frameCache.clear();
     this.nextSpawnAheadS = 260;
+    this.lastSpawnedColor = null;
   }
 
   dispose(): void {
@@ -654,15 +735,20 @@ export class TrafficManager {
     for (const tpl of this.templates) {
       for (const g of tpl.geometries) g.dispose();
       for (const m of tpl.materials) m.dispose();
+      for (const m of tpl.paintVariantCache.values()) m.dispose();
+      tpl.paintVariantCache.clear();
       tpl.scene.clear();
     }
     this.templates.length = 0;
+    for (const m of this.fallbackBodyMats.values()) {
+      m.dispose();
+    }
+    this.fallbackBodyMats.clear();
     this.bodyGeo.dispose();
     this.cabinGeo.dispose();
     this.coronaGeo.dispose();
     this.tailHaloGeo.dispose();
     this.beamGeo.dispose();
-    this.bodyMat.dispose();
     this.headCoronaTex?.dispose();
     this.tailHaloTex?.dispose();
     this.beamTex?.dispose();
@@ -731,13 +817,42 @@ export class TrafficManager {
     mesh.rotation.x = Math.asin(Math.max(-0.22, Math.min(0.22, f.tangent.y))) * state.direction;
   }
 
+  private getOrCreatePaintMaterial(
+    tpl: LoadedTrafficTemplate,
+    colorId: TrafficCarColorId,
+  ): THREE.MeshStandardMaterial | null {
+    const base = tpl.paintMaterial;
+    if (!base) {
+      return null;
+    }
+    let cached = tpl.paintVariantCache.get(colorId);
+    if (!cached) {
+      cached = base.clone();
+      cached.color.set(TRAFFIC_CAR_COLOR_MAP[colorId].hex);
+      cached.envMap = this.envTexture;
+      cached.envMapIntensity = this.envTexture ? 0.72 : 0;
+      cached.needsUpdate = true;
+      tpl.paintVariantCache.set(colorId, cached);
+    }
+    return cached;
+  }
+
+  private getOrCreateFallbackBodyMat(colorId: TrafficCarColorId): THREE.MeshLambertMaterial {
+    let mat = this.fallbackBodyMats.get(colorId);
+    if (!mat) {
+      mat = new THREE.MeshLambertMaterial({ color: TRAFFIC_CAR_COLOR_MAP[colorId].hex });
+      this.fallbackBodyMats.set(colorId, mat);
+    }
+    return mat;
+  }
+
   private upgradeFallbackMeshes(): void {
     if (this.templates.length === 0) return;
     for (const entry of this.active) {
       if (entry.mesh.userData.usesGlb) continue;
       const oldPos = entry.mesh.position.clone();
       const oldRotY = entry.mesh.rotation.y;
-      const upgraded = this.createVehicleMesh(entry.state.direction);
+      const upgraded = this.createVehicleMesh(entry.state.direction, entry.state.colorId);
       upgraded.position.copy(oldPos);
       upgraded.rotation.y = oldRotY;
       this.group.remove(entry.mesh);
@@ -746,8 +861,9 @@ export class TrafficManager {
     }
   }
 
-  private createVehicleMesh(direction: 1 | -1): THREE.Group {
+  private createVehicleMesh(direction: 1 | -1, colorId: TrafficCarColorId): THREE.Group {
     const g = new THREE.Group();
+    g.userData.colorId = colorId;
 
     let frontZ = -2.10;
     let rearZ = 2.10;
@@ -759,6 +875,10 @@ export class TrafficManager {
     if (this.templates.length > 0) {
       const tpl = this.templates[Math.floor(this.rand() * this.templates.length)]!;
       const clone = tpl.scene.clone(true);
+      const variantMat = this.getOrCreatePaintMaterial(tpl, colorId);
+      if (tpl.paintMaterial && variantMat) {
+        applyTrafficPaintMaterial(clone, tpl.paintMaterial, variantMat);
+      }
       g.add(clone);
       g.userData.usesGlb = true;
       frontZ = tpl.spec.frontZ;
@@ -769,9 +889,10 @@ export class TrafficManager {
       rearLightHalfX = tpl.spec.rearLightHalfX;
     } else {
       g.userData.usesGlb = false;
-      const body = new THREE.Mesh(this.bodyGeo, this.bodyMat);
+      const bodyMat = this.getOrCreateFallbackBodyMat(colorId);
+      const body = new THREE.Mesh(this.bodyGeo, bodyMat);
       body.position.y = 0.28;
-      const cabin = new THREE.Mesh(this.cabinGeo, this.bodyMat);
+      const cabin = new THREE.Mesh(this.cabinGeo, bodyMat);
       cabin.position.set(0, 0.72, 0.15);
       g.add(body, cabin);
     }

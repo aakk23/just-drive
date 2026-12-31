@@ -43,6 +43,7 @@ describe('graphicsSettings presets & persistence', () => {
         tiltSteeringEnabled: true,
         scenery: 'mountain_pass',
         trafficDensity: 'heavy',
+        playerCarColor: 'racing_yellow',
       },
       store,
     );
@@ -51,6 +52,7 @@ describe('graphicsSettings presets & persistence', () => {
       tiltSteeringEnabled: true,
       scenery: 'mountain_pass',
       trafficDensity: 'heavy',
+      playerCarColor: 'racing_yellow',
     });
 
     expect(getNextTrafficDensity('off')).toBe('rare');
@@ -60,14 +62,21 @@ describe('graphicsSettings presets & persistence', () => {
 
     store.setItem(
       SETTINGS_STORAGE_KEY,
-      JSON.stringify({ graphicsPreset: 'ultra', scenery: 'mars', trafficDensity: 'insane' }),
+      JSON.stringify({
+        graphicsPreset: 'ultra',
+        scenery: 'mars',
+        trafficDensity: 'insane',
+        playerCarColor: 'ultraviolet',
+      }),
     );
     expect(['high', 'balanced', 'low']).toContain(loadUserSettings(store).graphicsPreset);
     expect(loadUserSettings(store).scenery).toBe('forest');
     expect(loadUserSettings(store).trafficDensity).toBe('rare');
+    expect(loadUserSettings(store).playerCarColor).toBe('guards_red');
 
     store.setItem(SETTINGS_STORAGE_KEY, '{broken');
     expect(['high', 'balanced', 'low']).toContain(loadUserSettings(store).graphicsPreset);
     expect(loadUserSettings(store).trafficDensity).toBe('rare');
+    expect(loadUserSettings(store).playerCarColor).toBe('guards_red');
   });
 });

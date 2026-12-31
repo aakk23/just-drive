@@ -1300,20 +1300,20 @@ body,
 /* Mobile landscape tightening so entire Pause Menu fits cleanly without scrolling */
 @media (max-height: 440px) {
   .pause-panel {
-    padding: 12px 16px;
-    gap: 10px;
+    padding: 10px 16px;
+    gap: 8px;
   }
 
   .pause-header {
-    padding-bottom: 8px;
+    padding-bottom: 6px;
   }
 
   .pause-streak {
-    bottom: -9px;
+    bottom: -7px;
   }
 
   .pause-title {
-    font-size: 20px;
+    font-size: 18px;
   }
 
   .pause-stats {
@@ -1330,7 +1330,11 @@ body,
   }
 
   .pause-col {
-    gap: 7px;
+    gap: 5px;
+  }
+
+  .pause-group {
+    gap: 3px;
   }
 
   .pause-chip {
@@ -1348,16 +1352,16 @@ body,
   }
 
   .pause-footer {
-    padding-top: 8px;
+    padding-top: 6px;
   }
 
   .pause-btn-ghost {
-    padding: 6px 12px;
+    padding: 5px 12px;
     font-size: 11px;
   }
 
   .pause-btn-resume {
-    padding: 7px 16px;
+    padding: 6px 16px;
     font-size: 11px;
   }
 }
@@ -1474,34 +1478,130 @@ body,
   cursor: pointer;
 }
 
+/* Compact vehicle paint swatch controls (Start Menu & Pause Menu) */
+.start-color-row {
+  padding: 6px 16px 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.start-color-head,
+.pause-color-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.start-color-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: rgba(203, 213, 225, 0.72);
+}
+
+.start-color-name {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #93c5fd;
+}
+
+.pause-color-name {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: #93c5fd;
+}
+
+.color-swatches {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+
+.color-swatch {
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 999px;
+  border: 2px solid rgba(226, 232, 240, 0.28);
+  cursor: pointer;
+  box-shadow: inset 0 2px 3px rgba(255, 255, 255, 0.22), 0 2px 6px rgba(0, 0, 0, 0.45);
+  transition: transform 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.color-swatch-sm {
+  width: 20px;
+  height: 20px;
+}
+
+.color-swatch:hover,
+.color-swatch:focus-visible {
+  outline: none;
+  transform: scale(1.1);
+  border-color: rgba(248, 250, 252, 0.78);
+}
+
+.color-swatch-active {
+  border-color: #f8fafc;
+  transform: scale(1.12);
+  box-shadow:
+    0 0 0 2px rgba(96, 165, 250, 0.9),
+    0 0 12px rgba(96, 165, 250, 0.55),
+    inset 0 2px 3px rgba(255, 255, 255, 0.28);
+}
+
 /* Mobile landscape start menu fits cleanly inside ~390px tall viewport */
 @media (orientation: landscape) and (max-height: 440px) {
   .start-hud {
     left: max(32px, env(safe-area-inset-left));
-    bottom: max(22px, env(safe-area-inset-bottom));
+    bottom: max(18px, env(safe-area-inset-bottom));
     width: min(290px, calc(100vw - 64px));
-    gap: 12px;
+    gap: 8px;
   }
 
   .start-wordmark {
-    font-size: 32px;
+    font-size: 30px;
   }
 
   .start-list {
-    gap: 3px;
+    gap: 2px;
   }
 
   .start-item {
-    padding: 7px 12px;
-    font-size: 12px;
+    padding: 5px 12px;
+    font-size: 11px;
   }
 
   .start-item-active {
-    font-size: 13px;
+    font-size: 12px;
+  }
+
+  .start-color-row {
+    padding: 4px 12px 2px;
+    gap: 4px;
+  }
+
+  .color-swatch {
+    width: 20px;
+    height: 20px;
+  }
+
+  .color-swatch-sm {
+    width: 18px;
+    height: 18px;
   }
 
   .start-telemetry {
-    padding-top: 8px;
+    padding-top: 6px;
   }
 }
 

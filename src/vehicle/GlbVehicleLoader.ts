@@ -1,5 +1,12 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import {
+  DEFAULT_PLAYER_CAR_COLOR,
+  PLAYER_CAR_COLOR_MAP,
+  hexToRgbBytes,
+  isExactPlayerPaintMaterialName,
+  type PlayerCarColorId,
+} from './vehicleColors.ts';
 
 export interface LoadedGlbVehicle {
   root: THREE.Group;
@@ -24,6 +31,7 @@ export interface LoadedGlbVehicle {
   modelScale: number;
   setEnvMap(envMap: THREE.Texture | null): void;
   setMirrorTexture(texture: THREE.Texture | null): void;
+  setBodyColor(colorId: PlayerCarColorId): void;
   setBrakeActive(braking: boolean, headlightsOn: boolean): void;
   handleContextRestored(): void;
   dispose(): void;
@@ -44,6 +52,75 @@ const MINT_STEER_NAMES = ['frontleftsteer', 'frontrightsteer'] as const;
 
 // Material names that receive the scoped moonlit PMREM envMap (avoiding heavy shaders on matte interior).
 const REFLECTIVE_MAT_PATTERN = /^(carpaint|mirror|rims|breaks|material|realistic modern car)$/i;
+
+/**
+ * Generates a recoloured copy of the Porsche `CarPaint` UV atlas texture, replacing only
+ * the body-paint red pixels while preserving every non-red swatch (black, grey, silver,
+ * gold, blue, green, amber) pixel-for-pixel intact.
+ */
+function createRecoloredCarPaintTexture(
+  origTex: THREE.Texture,
+  targetHex: string,
+): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') {
+    return null;
+  }
+  const img = origTex.image as
+    | HTMLImageElement
+    | HTMLCanvasElement
+    | ImageBitmap
+    | { width?: number; height?: number }
+    | null;
+  const w = img && 'width' in img && typeof img.width === 'number' ? img.width : 0;
+  const h = img && 'height' in img && typeof img.height === 'number' ? img.height : 0;
+  if (!img || w <= 0 || h <= 0) {
+    return null;
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) {
+    return null;
+  }
+
+  try {
+    ctx.drawImage(img as CanvasImageSource, 0, 0, w, h);
+    const imageData = ctx.getImageData(0, 0, w, h);
+    const data = imageData.data;
+    const [tr, tg, tb] = hexToRgbBytes(targetHex);
+
+    for (let i = 0; i < data.length; i += 4) {
+      const r = data[i]!;
+      const g = data[i + 1]!;
+      const b = data[i + 2]!;
+      // Verified against porsche_718.glb PLTE: body reds are r>=120, g<=40, b<=40, r>3*g, r>3*b.
+      // Excludes amber (161,84,1), muted grey-red (132,71,71), purple (135,4,185), yellow, green, silver.
+      if (r >= 120 && g <= 40 && b <= 40 && r > g * 3 && r > b * 3) {
+        const shade = Math.min(1.08, Math.max(0.65, r / 182));
+        data[i] = Math.min(255, Math.round(tr * shade));
+        data[i + 1] = Math.min(255, Math.round(tg * shade));
+        data[i + 2] = Math.min(255, Math.round(tb * shade));
+      }
+    }
+
+    ctx.putImageData(imageData, 0, 0);
+  } catch {
+    return null;
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.flipY = origTex.flipY;
+  tex.colorSpace = origTex.colorSpace;
+  tex.wrapS = origTex.wrapS;
+  tex.wrapT = origTex.wrapT;
+  tex.minFilter = origTex.minFilter;
+  tex.magFilter = origTex.magFilter;
+  tex.anisotropy = origTex.anisotropy;
+  tex.needsUpdate = true;
+  return tex;
+}
 
 /**
  * Loads the primary vehicle GLB (`public/models/porsche_718.glb`) asynchronously without blocking
@@ -86,6 +163,12 @@ export async function loadOptionalGlbVehicle(
     const materials: THREE.Material[] = [];
     const envMaterials: THREE.MeshStandardMaterial[] = [];
     const lightMaterials: THREE.MeshStandardMaterial[] = [];
+    const bodyPaintMaterials: Array<{
+      mat: THREE.MeshStandardMaterial;
+      origMap: THREE.Texture | null;
+      origColor: THREE.Color;
+      recoloredMaps: Map<PlayerCarColorId, THREE.CanvasTexture>;
+    }> = [];
     let mirrorLiveMat: THREE.MeshBasicMaterial | null = null;
 
     let detectedPorscheRig = false;
@@ -194,10 +277,16 @@ export async function loadOptionalGlbVehicle(
               m.transparent = true;
               m.opacity = 0.22;
               m.depthWrite = false;
-            } else if (matName === 'CarPaint') {
+            } else if (isExactPlayerPaintMaterialName(matName)) {
               // Restrain ultra-mirror roughness (0.047) so moonlit highway stays silky, not blown out.
               m.roughness = Math.max(0.22, m.roughness);
               m.metalness = Math.max(0.35, m.metalness);
+              bodyPaintMaterials.push({
+                mat: m,
+                origMap: m.map,
+                origColor: m.color.clone(),
+                recoloredMaps: new Map(),
+              });
             } else if (matName === 'Light') {
               // Night-time illuminated Porsche LED headlights + taillight bar
               m.emissiveIntensity = 2.4;
@@ -409,17 +498,57 @@ export async function loadOptionalGlbVehicle(
         mirrorLiveMat.map = texture;
         mirrorLiveMat.needsUpdate = true;
       },
+      setBodyColor(colorId: PlayerCarColorId) {
+        const spec = PLAYER_CAR_COLOR_MAP[colorId];
+        for (const entry of bodyPaintMaterials) {
+          if (colorId === DEFAULT_PLAYER_CAR_COLOR) {
+            entry.mat.map = entry.origMap;
+            entry.mat.color.copy(entry.origColor);
+            entry.mat.needsUpdate = true;
+            continue;
+          }
+          if (entry.origMap) {
+            let recolored = entry.recoloredMaps.get(colorId);
+            if (!recolored) {
+              const built = createRecoloredCarPaintTexture(entry.origMap, spec.hex);
+              if (built) {
+                entry.recoloredMaps.set(colorId, built);
+                recolored = built;
+              }
+            }
+            if (recolored) {
+              entry.mat.map = recolored;
+              entry.mat.color.copy(entry.origColor);
+              entry.mat.needsUpdate = true;
+              continue;
+            }
+          }
+          entry.mat.color.set(spec.hex);
+          entry.mat.needsUpdate = true;
+        }
+      },
       setBrakeActive(braking: boolean, headlightsOn: boolean) {
         for (const lm of lightMaterials) {
           lm.emissiveIntensity = braking ? 3.8 : headlightsOn ? 2.4 : 0.9;
         }
       },
       handleContextRestored() {
+        for (const entry of bodyPaintMaterials) {
+          for (const tex of entry.recoloredMaps.values()) {
+            tex.needsUpdate = true;
+          }
+        }
         for (const m of materials) {
           m.needsUpdate = true;
         }
       },
       dispose() {
+        for (const entry of bodyPaintMaterials) {
+          for (const tex of entry.recoloredMaps.values()) {
+            tex.dispose();
+          }
+          entry.recoloredMaps.clear();
+        }
         for (const g of geometries) {
           g.dispose();
         }

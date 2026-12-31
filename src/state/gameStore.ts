@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { RendererStatus } from '../diagnostics/types.ts';
 import type { CameraMode } from '../engine/CameraManager.ts';
+import type { PlayerCarColorId } from '../vehicle/vehicleColors.ts';
 import type { WeatherMode } from '../weather/WeatherManager.ts';
 import type { SceneryId } from '../world/types.ts';
 import {
@@ -30,6 +31,7 @@ interface GameUiState {
   scenery: SceneryId;
   graphicsPreset: GraphicsPresetId;
   trafficDensity: TrafficDensityId;
+  playerCarColor: PlayerCarColorId;
   tiltSteeringEnabled: boolean;
   tiltMessage: string | null;
   records: DriveRecords;
@@ -50,6 +52,7 @@ interface GameUiState {
   setScenery: (scenery: SceneryId) => void;
   setGraphicsPreset: (preset: GraphicsPresetId) => void;
   setTrafficDensity: (density: TrafficDensityId) => void;
+  setPlayerCarColor: (color: PlayerCarColorId) => void;
   setTiltState: (enabled: boolean, message: string | null) => void;
   incrementDriveCount: () => void;
   recordDistanceProgress: (prevRunMeters: number, nextRunMeters: number) => void;
@@ -74,6 +77,7 @@ export const useGameStore = create<GameUiState>((set) => ({
   scenery: initialSettings.scenery,
   graphicsPreset: initialSettings.graphicsPreset,
   trafficDensity: initialSettings.trafficDensity,
+  playerCarColor: initialSettings.playerCarColor,
   tiltSteeringEnabled: false, // Must be explicitly re-enabled after permission check on iOS
   tiltMessage: null,
   records: loadDriveRecords(),
@@ -109,6 +113,7 @@ export const useGameStore = create<GameUiState>((set) => ({
         tiltSteeringEnabled: state.tiltSteeringEnabled,
         scenery,
         trafficDensity: state.trafficDensity,
+        playerCarColor: state.playerCarColor,
       });
       return { scenery };
     }),
@@ -119,6 +124,7 @@ export const useGameStore = create<GameUiState>((set) => ({
         tiltSteeringEnabled: state.tiltSteeringEnabled,
         scenery: state.scenery,
         trafficDensity: state.trafficDensity,
+        playerCarColor: state.playerCarColor,
       });
       return { graphicsPreset };
     }),
@@ -129,8 +135,20 @@ export const useGameStore = create<GameUiState>((set) => ({
         tiltSteeringEnabled: state.tiltSteeringEnabled,
         scenery: state.scenery,
         trafficDensity,
+        playerCarColor: state.playerCarColor,
       });
       return { trafficDensity };
+    }),
+  setPlayerCarColor: (playerCarColor) =>
+    set((state) => {
+      saveUserSettings({
+        graphicsPreset: state.graphicsPreset,
+        tiltSteeringEnabled: state.tiltSteeringEnabled,
+        scenery: state.scenery,
+        trafficDensity: state.trafficDensity,
+        playerCarColor,
+      });
+      return { playerCarColor };
     }),
   setTiltState: (tiltSteeringEnabled, tiltMessage) =>
     set((state) => {
@@ -139,6 +157,7 @@ export const useGameStore = create<GameUiState>((set) => ({
         tiltSteeringEnabled,
         scenery: state.scenery,
         trafficDensity: state.trafficDensity,
+        playerCarColor: state.playerCarColor,
       });
       return { tiltSteeringEnabled, tiltMessage };
     }),

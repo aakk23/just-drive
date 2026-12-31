@@ -1,3 +1,8 @@
+import {
+  DEFAULT_PLAYER_CAR_COLOR,
+  isPlayerCarColorId,
+  type PlayerCarColorId,
+} from '../vehicle/vehicleColors.ts';
 import { DEFAULT_SCENERY, type SceneryId } from '../world/types.ts';
 
 export type GraphicsPresetId = 'high' | 'balanced' | 'low';
@@ -93,6 +98,7 @@ export interface UserSettings {
   tiltSteeringEnabled: boolean;
   scenery: SceneryId;
   trafficDensity: TrafficDensityId;
+  playerCarColor: PlayerCarColorId;
 }
 
 function getDefaultStorage(): StorageLike | null {
@@ -119,6 +125,7 @@ export function loadUserSettings(storage: StorageLike | null = getDefaultStorage
     tiltSteeringEnabled: false,
     scenery: DEFAULT_SCENERY,
     trafficDensity: 'rare',
+    playerCarColor: DEFAULT_PLAYER_CAR_COLOR,
   };
   if (!storage) {
     return fallback;
@@ -142,11 +149,15 @@ export function loadUserSettings(storage: StorageLike | null = getDefaultStorage
       parsed.trafficDensity === 'heavy'
         ? parsed.trafficDensity
         : 'rare';
+    const playerCarColor: PlayerCarColorId = isPlayerCarColorId(parsed.playerCarColor)
+      ? parsed.playerCarColor
+      : DEFAULT_PLAYER_CAR_COLOR;
     return {
       graphicsPreset: preset,
       tiltSteeringEnabled: Boolean(parsed.tiltSteeringEnabled),
       scenery,
       trafficDensity,
+      playerCarColor,
     };
   } catch {
     return fallback;

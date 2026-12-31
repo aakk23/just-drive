@@ -8,6 +8,11 @@ import { DEFAULT_VEHICLE_CONFIG } from './VehicleConfig.ts';
 import type { VehicleTelemetry } from './VehicleDynamics.ts';
 import { loadOptionalGlbVehicle, type LoadedGlbVehicle } from './GlbVehicleLoader.ts';
 import { PorscheGaugeCluster } from './PorscheGaugeCluster.ts';
+import {
+  DEFAULT_PLAYER_CAR_COLOR,
+  PLAYER_CAR_COLOR_MAP,
+  type PlayerCarColorId,
+} from './vehicleColors.ts';
 
 /**
  * Sculpted dark metallic touring sedan + night first-person cockpit interior.
@@ -22,6 +27,8 @@ export class VehicleVisuals {
 
   private readonly exteriorUpperGroup = new THREE.Group();
   private readonly proceduralExteriorGroup = new THREE.Group();
+  private readonly paintMat: THREE.MeshPhysicalMaterial;
+  private playerCarColor: PlayerCarColorId = DEFAULT_PLAYER_CAR_COLOR;
   private readonly hoodMesh: THREE.Mesh;
   private glbVehicle: LoadedGlbVehicle | null = null;
   private porscheGauges: PorscheGaugeCluster | null = null;
@@ -61,16 +68,17 @@ export class VehicleVisuals {
     this.cockpitAnchor.position.set(-0.36, 1.13, -0.18);
     this.root.add(this.cockpitAnchor);
 
-    // Rich dark metallic graphite-navy sedan paint with satin clearcoat (no right-hood hotspot).
+    // Rich metallic paint with satin clearcoat (matches persisted player car colour; no right-hood hotspot).
     const paintMat = this.trackEnvMat(
       new THREE.MeshPhysicalMaterial({
-        color: '#1f2735',
+        color: PLAYER_CAR_COLOR_MAP[this.playerCarColor].hex,
         roughness: 0.44,
         metalness: 0.52,
         clearcoat: 0.24,
         clearcoatRoughness: 0.42,
       }),
     );
+    this.paintMat = paintMat;
     const bodyAccentMat = this.trackMat(
       new THREE.MeshLambertMaterial({
         color: '#111722',
@@ -588,6 +596,18 @@ export class VehicleVisuals {
     this.glbVehicle?.setMirrorTexture(texture);
   }
 
+  getBodyColor(): PlayerCarColorId {
+    return this.playerCarColor;
+  }
+
+  setBodyColor(colorId: PlayerCarColorId): void {
+    this.playerCarColor = colorId;
+    const spec = PLAYER_CAR_COLOR_MAP[colorId];
+    this.paintMat.color.set(spec.hex);
+    this.paintMat.needsUpdate = true;
+    this.glbVehicle?.setBodyColor(colorId);
+  }
+
   /** True when the loaded GLB provides its own complete cockpit interior. */
   usesGlbInterior(): boolean {
     return this.visualMode === 'glb' && Boolean(this.glbVehicle?.hasInterior);
@@ -602,6 +622,7 @@ export class VehicleVisuals {
     this.glbVehicle = loaded;
     this.glbVehicle.setEnvMap(this.currentEnvMap);
     this.glbVehicle.setMirrorTexture(this.currentMirrorTex);
+    this.glbVehicle.setBodyColor(this.playerCarColor);
 
     // If GLB supplies its own interior (Porsche 718 Boxster T), move cockpit camera inside cabin!
     this.porscheGauges?.dispose();

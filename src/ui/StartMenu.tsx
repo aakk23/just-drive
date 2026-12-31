@@ -3,6 +3,7 @@ import { GRAPHICS_PRESETS, TRAFFIC_DENSITY_PRESETS } from '../state/graphicsSett
 import { formatDistanceKm } from '../state/driveRecords.ts';
 import { useGameStore } from '../state/gameStore.ts';
 import { SCENERY_OPTIONS } from '../world/types.ts';
+import { CarColorSwatches } from './CarColorSwatches.tsx';
 
 interface StartMenuProps {
   engineRef: React.RefObject<GameEngine | null>;
@@ -111,6 +112,8 @@ export function StartMenu({ engineRef }: StartMenuProps) {
               {TRAFFIC_DENSITY_PRESETS[trafficDensity].label.toUpperCase()}
             </span>
           </button>
+
+          <CarColorSwatches engineRef={engineRef} variant="start" />
         </nav>
 
         <div className="start-telemetry" data-testid="start-records">

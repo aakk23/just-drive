@@ -10,6 +10,7 @@ import {
   TRAFFIC_DENSITY_PRESETS,
 } from '../state/graphicsSettings.ts';
 import type { WeatherMode } from '../weather/WeatherManager.ts';
+import { CarColorSwatches } from './CarColorSwatches.tsx';
 
 interface PauseMenuProps {
   engineRef: React.RefObject<GameEngine | null>;
@@ -287,6 +288,8 @@ export function PauseMenu({ engineRef }: PauseMenuProps) {
                 ))}
               </div>
             )}
+
+            <CarColorSwatches engineRef={engineRef} variant="pause" />
 
             <div className="pause-keys" aria-hidden="true">
               <span><kbd>W</kbd><kbd>S</kbd> Drive</span>

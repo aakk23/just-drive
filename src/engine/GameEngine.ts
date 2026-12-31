@@ -8,6 +8,7 @@ import { GhostFigure } from '../easterEgg/GhostFigure.ts';
 import { WrongWaySystem } from '../easterEgg/WrongWaySystem.ts';
 import { PhysicsWorld } from '../physics/PhysicsWorld.ts';
 import { DEFAULT_VEHICLE_CONFIG } from '../vehicle/VehicleConfig.ts';
+import type { PlayerCarColorId } from '../vehicle/vehicleColors.ts';
 import { VehicleDynamics, type VehicleTelemetry } from '../vehicle/VehicleDynamics.ts';
 import { WeatherManager, type WeatherMode } from '../weather/WeatherManager.ts';
 import { DEFAULT_WORLD_SEED, SCENERY_OPTIONS, type SceneryId } from '../world/types.ts';
@@ -38,6 +39,7 @@ export interface EngineUiCallbacks {
   onSceneryChange: (scenery: SceneryId) => void;
   onGraphicsPresetChange: (preset: GraphicsPresetId) => void;
   onTrafficDensityChange: (density: TrafficDensityId) => void;
+  onPlayerCarColorChange: (color: PlayerCarColorId) => void;
   onTiltChange: (enabled: boolean, message: string | null) => void;
   onWrongWayUiChange: (visible: boolean, sinisterMessage: string | null, blackoutOpacity?: number) => void;
 }
@@ -74,6 +76,7 @@ export class GameEngine {
   private lastRecordedRunMeters = 0;
   private graphicsPreset: GraphicsPresetId;
   private trafficDensity: TrafficDensityId;
+  private playerCarColor: PlayerCarColorId;
   private disposed = false;
 
   constructor(canvas: HTMLCanvasElement, uiCallbacks: EngineUiCallbacks) {
@@ -81,6 +84,7 @@ export class GameEngine {
     const initialSettings = loadUserSettings();
     this.graphicsPreset = initialSettings.graphicsPreset;
     this.trafficDensity = initialSettings.trafficDensity;
+    this.playerCarColor = initialSettings.playerCarColor;
 
     this.renderer = new Renderer(canvas, this.diagnostics.renderer, {
       onContextLost: () => this.handleContextLost(),
@@ -113,6 +117,7 @@ export class GameEngine {
     void this.initPhysics();
 
     const rendererOk = this.renderer.init();
+    this.sceneManager.vehicleVisuals.setBodyColor(this.playerCarColor);
     if (rendererOk && this.renderer.threeRenderer) {
       this.applyGraphicsPreset(this.graphicsPreset, false);
       this.sceneManager.attachRenderer(this.renderer.threeRenderer);
@@ -305,6 +310,18 @@ export class GameEngine {
     }
     this.uiCallbacks.onTrafficDensityChange(density);
     this.updateWorldDiagnostics();
+  }
+
+  setPlayerCarColor(color: PlayerCarColorId, playClick = true): void {
+    if (this.playerCarColor === color) {
+      return;
+    }
+    this.playerCarColor = color;
+    this.sceneManager.vehicleVisuals.setBodyColor(color);
+    if (playClick) {
+      this.audio.playUiClick();
+    }
+    this.uiCallbacks.onPlayerCarColorChange(color);
   }
 
   async toggleTiltSteering(): Promise<void> {

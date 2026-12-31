@@ -33,6 +33,7 @@ export function App() {
       setScenery,
       setGraphicsPreset,
       setTrafficDensity,
+      setPlayerCarColor,
       setTiltState,
       setWrongWayUi,
     } = useGameStore.getState();
@@ -51,6 +52,7 @@ export function App() {
       onSceneryChange: (scenery) => setScenery(scenery),
       onGraphicsPresetChange: (preset) => setGraphicsPreset(preset),
       onTrafficDensityChange: (density) => setTrafficDensity(density),
+      onPlayerCarColorChange: (color) => setPlayerCarColor(color),
       onTiltChange: (enabled, msg) => setTiltState(enabled, msg),
       onWrongWayUiChange: (visible, msg, blackout) => setWrongWayUi(visible, msg, blackout),
     });

@@ -1,5 +1,10 @@
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { TrafficManager } from '../../src/traffic/TrafficManager.ts';
+import {
+  TrafficManager,
+  applyTrafficPaintMaterial,
+} from '../../src/traffic/TrafficManager.ts';
+import { TRAFFIC_CAR_COLOR_MAP } from '../../src/vehicle/vehicleColors.ts';
 import { OriginRebaser } from '../../src/world/OriginRebaser.ts';
 import { RoadSpline } from '../../src/world/RoadSpline.ts';
 
@@ -254,5 +259,106 @@ describe('TrafficManager (rare spline-following ambient traffic)', () => {
     // Cars are ~4.2 m long, so >= 12 m center-to-center guarantees zero AI-on-AI collisions!
     expect(minSameLaneGap).toBeGreaterThanOrEqual(12);
     tm.dispose();
+  });
+
+  it('assigns varied persistent colours to traffic vehicles and avoids adjacent duplicates', () => {
+    const spline = new RoadSpline(20261231);
+    const rebaser = new OriginRebaser();
+    const tm = new TrafficManager(spline, rebaser, 20261231);
+    tm.setDensity('heavy');
+
+    const seenColors = new Set<string>();
+    const initialById = new Map<number, string>();
+
+    for (let seg = 0; seg < 28; seg += 1) {
+      for (let t = 0; t < 12; t += 1) {
+        tm.update(0.1, seg, { x: 0, y: 0, z: 0 });
+        for (const s of tm.getActiveStates()) {
+          expect(TRAFFIC_CAR_COLOR_MAP[s.colorId]).toBeDefined();
+          seenColors.add(s.colorId);
+          const prev = initialById.get(s.id);
+          if (prev !== undefined) {
+            expect(s.colorId).toBe(prev);
+          } else {
+            initialById.set(s.id, s.colorId);
+          }
+        }
+      }
+    }
+
+    // Multiple colours should appear across a heavy highway stretch.
+    expect(seenColors.size).toBeGreaterThanOrEqual(4);
+
+    // Adjacent spawned vehicles within 200 m should never share the same colour.
+    const active = tm.getActiveStates().sort((a, b) => a.arcLengthS - b.arcLengthS);
+    for (let i = 1; i < active.length; i += 1) {
+      if (Math.abs(active[i]!.arcLengthS - active[i - 1]!.arcLengthS) < 200) {
+        expect(active[i]!.colorId).not.toBe(active[i - 1]!.colorId);
+      }
+    }
+
+    // Despawn/reset and respawn works cleanly.
+    tm.reset();
+    expect(tm.count).toBe(0);
+    tm.update(0.1, 1, { x: 0, y: 0, z: 0 });
+    expect(tm.count).toBeGreaterThanOrEqual(1);
+    expect(TRAFFIC_CAR_COLOR_MAP[tm.getActiveStates()[0]!.colorId]).toBeDefined();
+
+    tm.dispose();
+  });
+
+  it('swaps only base body paint material references without mutating trim, glass, lights, or peers', () => {
+    const geo = new THREE.BoxGeometry(1, 1, 1);
+    const basePaint = new THREE.MeshStandardMaterial({
+      name: 'vM_CarPaint_Max1',
+      color: '#aaaaaa',
+      roughness: 0.28,
+      metalness: 0.07,
+    });
+    const trimMat = new THREE.MeshStandardMaterial({
+      name: 'vM_CarPaint_Trim_PlasticRoughBlack_Max1',
+      color: '#111111',
+    });
+    const glassMat = new THREE.MeshStandardMaterial({ name: 'glass', color: '#05080d' });
+    const lightMat = new THREE.MeshStandardMaterial({ name: 'Lights', color: '#ffffff' });
+
+    const template = new THREE.Group();
+    const body = new THREE.Mesh(geo, basePaint);
+    const trim = new THREE.Mesh(geo, trimMat);
+    const multi = new THREE.Mesh(geo, [glassMat, basePaint, lightMat]);
+    template.add(body, trim, multi);
+
+    const redVariant = basePaint.clone();
+    redVariant.color.set(TRAFFIC_CAR_COLOR_MAP.dark_red.hex);
+    const whiteVariant = basePaint.clone();
+    whiteVariant.color.set(TRAFFIC_CAR_COLOR_MAP.white.hex);
+
+    const carA = template.clone(true);
+    const carB = template.clone(true);
+
+    expect(applyTrafficPaintMaterial(carA, basePaint, redVariant)).toBe(2);
+    expect(applyTrafficPaintMaterial(carB, basePaint, whiteVariant)).toBe(2);
+
+    // Base template material stays untouched, and car A / car B are completely isolated.
+    expect(basePaint.color.getHexString()).toBe('aaaaaa');
+    expect((carA.children[0] as THREE.Mesh).material).toBe(redVariant);
+    expect((carB.children[0] as THREE.Mesh).material).toBe(whiteVariant);
+
+    // Trim, glass, and light materials remain exact shared references untouched.
+    expect((carA.children[1] as THREE.Mesh).material).toBe(trimMat);
+    expect((carA.children[2] as THREE.Mesh).material).toEqual([glassMat, redVariant, lightMat]);
+    expect((carB.children[2] as THREE.Mesh).material).toEqual([glassMat, whiteVariant, lightMat]);
+
+    // Original PBR roughness & metalness preserved on variants.
+    expect(redVariant.roughness).toBe(basePaint.roughness);
+    expect(redVariant.metalness).toBe(basePaint.metalness);
+
+    geo.dispose();
+    basePaint.dispose();
+    trimMat.dispose();
+    glassMat.dispose();
+    lightMat.dispose();
+    redVariant.dispose();
+    whiteVariant.dispose();
   });
 });
