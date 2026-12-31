@@ -33,6 +33,7 @@ export function App() {
       setScenery,
       setGraphicsPreset,
       setTiltState,
+      setWrongWayUi,
     } = useGameStore.getState();
 
     const engine = new GameEngine(canvas, {
@@ -49,6 +50,7 @@ export function App() {
       onSceneryChange: (scenery) => setScenery(scenery),
       onGraphicsPresetChange: (preset) => setGraphicsPreset(preset),
       onTiltChange: (enabled, msg) => setTiltState(enabled, msg),
+      onWrongWayUiChange: (visible, msg) => setWrongWayUi(visible, msg),
     });
     engineRef.current = engine;
     engine.init();

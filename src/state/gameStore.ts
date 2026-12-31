@@ -33,6 +33,8 @@ interface GameUiState {
   records: DriveRecords;
   currentRunMeters: number;
   newBestReached: boolean;
+  wrongWayVisible: boolean;
+  sinisterMessage: string | null;
   setRendererState: (status: RendererStatus, message: string | null) => void;
   setContextRecoveryTimedOut: (timedOut: boolean) => void;
   toggleDiagnostics: () => void;
@@ -49,6 +51,7 @@ interface GameUiState {
   recordDistanceProgress: (prevRunMeters: number, nextRunMeters: number) => void;
   resetCurrentRunMeters: () => void;
   clearNewBestFlag: () => void;
+  setWrongWayUi: (visible: boolean, sinisterMessage: string | null) => void;
 }
 
 const initialSettings = loadUserSettings();
@@ -71,6 +74,8 @@ export const useGameStore = create<GameUiState>((set) => ({
   records: loadDriveRecords(),
   currentRunMeters: 0,
   newBestReached: false,
+  wrongWayVisible: false,
+  sinisterMessage: null,
   setRendererState: (rendererStatus, statusMessage) =>
     set((state) => {
       if (state.rendererStatus === rendererStatus && state.statusMessage === statusMessage) {
@@ -143,4 +148,11 @@ export const useGameStore = create<GameUiState>((set) => ({
     }),
   resetCurrentRunMeters: () => set({ currentRunMeters: 0, newBestReached: false }),
   clearNewBestFlag: () => set({ newBestReached: false }),
+  setWrongWayUi: (wrongWayVisible, sinisterMessage) =>
+    set((state) => {
+      if (state.wrongWayVisible === wrongWayVisible && state.sinisterMessage === sinisterMessage) {
+        return state;
+      }
+      return { wrongWayVisible, sinisterMessage };
+    }),
 }));

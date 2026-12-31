@@ -152,15 +152,20 @@ export class WorldStreamer {
   }
 
   /**
-   * Finds the closest road frame across all active segments in local (rebased) coordinates
-   * and returns a grounded, lane-centered, tangent-aligned spawn point.
-   * On Mountain Pass, vertical distance is weighted so recovery stays on the matching terrace.
+   * Read-only lookup returning the nearest active road frame and its local position.
+   * Used by wrong-way detection without mutating streaming state or spline geometry.
    */
-  findNearestRoadSpawn(localPlayerPos: Vec3): RoadSpawnPoint {
+  sampleNearestRoadFrame(localPlayerPos: Vec3): {
+    frame: import('./types.ts').RoadFrame;
+    localPosition: Vec3;
+    segmentIndex: number;
+  } {
     const isMountain = this.spline.getScenery() === 'mountain_pass';
     const indices = this.active.size > 0 ? [...this.active.keys()] : [this.currentSegmentIndex];
 
+    let bestSegIdx = this.currentSegmentIndex;
     let bestFrame = this.spline.sampleSegmentFrames(this.currentSegmentIndex)[0]!;
+    let bestLocal = this.rebaser.toLocal(bestFrame.position);
     let bestDistSq = Infinity;
 
     for (const idx of indices) {
@@ -174,10 +179,22 @@ export class WorldStreamer {
         if (d2 < bestDistSq) {
           bestDistSq = d2;
           bestFrame = frame;
+          bestLocal = local;
+          bestSegIdx = idx;
         }
       }
     }
 
+    return { frame: bestFrame, localPosition: bestLocal, segmentIndex: bestSegIdx };
+  }
+
+  /**
+   * Finds the closest road frame across all active segments in local (rebased) coordinates
+   * and returns a grounded, lane-centered, tangent-aligned spawn point.
+   * On Mountain Pass, vertical distance is weighted so recovery stays on the matching terrace.
+   */
+  findNearestRoadSpawn(localPlayerPos: Vec3): RoadSpawnPoint {
+    const { frame: bestFrame } = this.sampleNearestRoadFrame(localPlayerPos);
     const logicalSpawn = this.spline.frameToSpawnPoint(bestFrame, 1.8);
     const localPos = this.rebaser.toLocal(logicalSpawn.position);
     this.update(localPos);

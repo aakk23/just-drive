@@ -4,6 +4,8 @@ import { InputManager } from '../controls/InputManager.ts';
 import type { TouchControlAction } from '../controls/TouchController.ts';
 import { DiagnosticsCollector } from '../diagnostics/diagnostics.ts';
 import type { DiagnosticsSnapshot, RendererStatus } from '../diagnostics/types.ts';
+import { GhostFigure } from '../easterEgg/GhostFigure.ts';
+import { WrongWaySystem } from '../easterEgg/WrongWaySystem.ts';
 import { PhysicsWorld } from '../physics/PhysicsWorld.ts';
 import { DEFAULT_VEHICLE_CONFIG } from '../vehicle/VehicleConfig.ts';
 import { VehicleDynamics, type VehicleTelemetry } from '../vehicle/VehicleDynamics.ts';
@@ -34,6 +36,7 @@ export interface EngineUiCallbacks {
   onSceneryChange: (scenery: SceneryId) => void;
   onGraphicsPresetChange: (preset: GraphicsPresetId) => void;
   onTiltChange: (enabled: boolean, message: string | null) => void;
+  onWrongWayUiChange: (visible: boolean, sinisterMessage: string | null) => void;
 }
 
 const CONTEXT_RECOVERY_TIMEOUT_MS = 6000;
@@ -47,6 +50,9 @@ export class GameEngine {
   private readonly physicsWorld = new PhysicsWorld();
   private readonly vehicleDynamics = new VehicleDynamics(DEFAULT_VEHICLE_CONFIG);
   private readonly weatherManager = new WeatherManager();
+  private readonly wrongWay = new WrongWaySystem();
+  private readonly ghostFigure = new GhostFigure();
+  private ghostOpacity = 0;
   private prevTelemetry: VehicleTelemetry | null = null;
   private currTelemetry: VehicleTelemetry | null = null;
   private readonly inputManager: InputManager;
@@ -56,6 +62,8 @@ export class GameEngine {
   private started = false;
   private userPaused = false;
   private prevSpeedMs = 0;
+  private validRunMeters = 0;
+  private lastTelemetryMeters = 0;
   private lastRecordedRunMeters = 0;
   private graphicsPreset: GraphicsPresetId;
   private disposed = false;
@@ -123,7 +131,35 @@ export class GameEngine {
       s.rotation.w,
     );
 
+    this.sceneManager.scene.add(this.ghostFigure.group);
     this.updateWorldDiagnostics();
+
+    if (import.meta.env.DEV || import.meta.env.MODE === 'e2e') {
+      (window as unknown as Record<string, unknown>).__endlessNightDriveE2E = {
+        advanceWrongWayMeters: (meters: number) => {
+          this.wrongWay.forceAdvanceMeters(meters);
+        },
+        faceWrongWay: () => {
+          const state = this.physicsWorld.getChassisState();
+          if (!state) return;
+          const { frame } = this.sceneManager.worldStreamer.sampleNearestRoadFrame(state.position);
+          const spawn = this.sceneManager.worldStreamer.spline.frameToSpawnPoint(
+            { ...frame, yaw: frame.yaw + Math.PI, grade: -frame.grade },
+            -1.8,
+          );
+          const localPos = this.sceneManager.worldStreamer.rebaser.toLocal(spawn.position);
+          this.physicsWorld.resetVehicleTo({ ...spawn, position: localPos });
+          this.cameraManager.reset();
+        },
+        getWrongWayState: () => ({
+          phase: this.wrongWay.getPhase(),
+          meters: this.wrongWay.getWrongWayMeters(),
+          encounterActive: this.wrongWay.isEncounterActive(),
+          usedFallback: this.wrongWay.getUsedStraightFallback(),
+          validRunMeters: this.validRunMeters,
+        }),
+      };
+    }
 
     if (rendererOk) {
       window.addEventListener('pointerdown', this.handleFirstUserGesture, { passive: true });
@@ -279,6 +315,9 @@ export class GameEngine {
     this.started = true;
     this.userPaused = false;
     this.lastRecordedRunMeters = 0;
+    this.validRunMeters = 0;
+    this.lastTelemetryMeters = 0;
+    this.clearWrongWaySequence();
     this.inputManager.clearAll();
     this.inputManager.attach();
     if (!this.renderer.isContextLost && !document.hidden) {
@@ -353,6 +392,7 @@ export class GameEngine {
       this.currTelemetry?.position ?? { x: 0, y: 0, z: 0 };
     const spawn = this.sceneManager.worldStreamer.findNearestRoadSpawn(currentPos);
     this.sceneManager.trafficManager.clearNear(spawn.position, 20);
+    this.clearWrongWaySequence();
     this.physicsWorld.syncTrafficColliders(this.sceneManager.trafficManager.getColliderTargets());
     this.physicsWorld.resetVehicleTo(spawn);
     this.vehicleDynamics.reset(true);
@@ -378,6 +418,9 @@ export class GameEngine {
     }
     this.flushDistanceRecord();
     this.lastRecordedRunMeters = 0;
+    this.validRunMeters = 0;
+    this.lastTelemetryMeters = 0;
+    this.clearWrongWaySequence();
     this.uiCallbacks.onRunReset();
     this.inputManager.clearAll();
     const spawn = this.sceneManager.worldStreamer.reset();
@@ -447,10 +490,15 @@ export class GameEngine {
     }
 
     try {
-      const input = this.started
-        ? this.inputManager.read()
-        : { throttle: 0, brake: 0, steering: 0, handbrake: 1 };
+      const encounterLocked = this.wrongWay.isEncounterActive();
+      const input =
+        this.started && !encounterLocked
+          ? this.inputManager.read()
+          : { throttle: 0, brake: 0, steering: 0, handbrake: 1, boost: 0 };
       const telemetry = this.vehicleDynamics.update(fixedDt, input, this.physicsWorld);
+      if (encounterLocked) {
+        this.physicsWorld.dampEncounterStop(fixedDt);
+      }
       const stepMs = this.physicsWorld.step(fixedDt);
 
       this.diagnostics.physics.status = 'stepping';
@@ -465,42 +513,84 @@ export class GameEngine {
         const localPos = postStepState ? postStepState.position : telemetry.position;
         this.sceneManager.worldStreamer.update(localPos);
 
-        // 2. Advance rare spline-following traffic and drive its dynamic 1,380 kg Rapier bodies.
-        this.sceneManager.trafficManager.update(
-          fixedDt,
-          this.sceneManager.worldStreamer.segmentIndex,
-          localPos,
-        );
-        const trafficStates = this.physicsWorld.syncTrafficColliders(
-          this.sceneManager.trafficManager.getColliderTargets(),
-        );
-        const trafficImpacted = this.sceneManager.trafficManager.applyPhysicsStates(
-          trafficStates,
-          fixedDt,
-        );
-        if (trafficImpacted) {
-          this.audio.playImpact(0.75);
-        }
+        // 2. Wrong-way detection & sinister easter-egg state machine (isolated module).
         if (this.started) {
-          const passEvents = this.sceneManager.trafficManager.detectPassEvents(
+          const { frame } = this.sceneManager.worldStreamer.sampleNearestRoadFrame(localPos);
+          const spline = this.sceneManager.worldStreamer.spline;
+          const straightAheadOk = this.wrongWay.isRoadAheadStraight(
+            frame.s,
+            (s) => spline.curvatureAt(s),
+          );
+          const wwResult = this.wrongWay.update({
+            dt: fixedDt,
+            velocity: postStepState ? postStepState.linearVelocity : { x: 0, y: 0, z: 0 },
+            roadFrame: frame,
+            isReversing: telemetry.isReversing,
+            straightAheadOk,
+          });
+          this.ghostOpacity = wwResult.ghostOpacity;
+          this.uiCallbacks.onWrongWayUiChange(wwResult.wrongWayActive, wwResult.sinisterMessage);
+
+          if (wwResult.triggerOminousCue) {
+            this.audio.playOminousCue();
+          }
+
+          if (wwResult.triggerEncounter) {
+            this.spawnWrongWayEncounter(frame.s, localPos);
+          }
+
+          // Protected distance accounting: only credit legitimate forward spline progress.
+          const rawDelta = Math.max(0, telemetry.distanceMeters - this.lastTelemetryMeters);
+          this.lastTelemetryMeters = telemetry.distanceMeters;
+          if (!wwResult.suppressDistanceRecords && this.wrongWay.shouldCountDistance()) {
+            this.validRunMeters += rawDelta;
+          }
+
+          if (wwResult.needsFullReset) {
+            this.resetVehicle();
+            return;
+          }
+        }
+
+        // 3. Advance rare spline-following traffic (suppressed during the 10 s ghost encounter).
+        if (!this.wrongWay.isEncounterActive()) {
+          this.sceneManager.trafficManager.update(
+            fixedDt,
+            this.sceneManager.worldStreamer.segmentIndex,
             localPos,
-            telemetry.headingRad,
+          );
+          const trafficStates = this.physicsWorld.syncTrafficColliders(
+            this.sceneManager.trafficManager.getColliderTargets(),
+          );
+          const trafficImpacted = this.sceneManager.trafficManager.applyPhysicsStates(
+            trafficStates,
             fixedDt,
           );
-          if (passEvents.length > 0) {
-            const isCockpit = this.cameraManager.getMode() === 'cockpit';
-            const wetness = this.weatherManager.getState().wetness;
-            for (const ev of passEvents) {
-              this.audio.playVehiclePass(ev, { isCockpit, wetness });
+          if (trafficImpacted) {
+            this.audio.playImpact(0.75);
+          }
+          if (this.started) {
+            const passEvents = this.sceneManager.trafficManager.detectPassEvents(
+              localPos,
+              telemetry.headingRad,
+              fixedDt,
+            );
+            if (passEvents.length > 0) {
+              const isCockpit = this.cameraManager.getMode() === 'cockpit';
+              const wetness = this.weatherManager.getState().wetness;
+              for (const ev of passEvents) {
+                this.audio.playVehiclePass(ev, { isCockpit, wetness });
+              }
             }
           }
         }
 
-        // 2. Atomic origin rebase keeps Rapier, meshes, camera & interpolation near (0,0,0) forever.
+        // 4. Atomic origin rebase keeps Rapier, meshes, camera & interpolation near (0,0,0) forever.
         const shift = this.sceneManager.worldStreamer.rebaser.checkAndComputeShift(localPos);
         if (shift) {
           this.physicsWorld.translateChassisBy(shift);
           this.sceneManager.applyRebaseShift(shift);
+          this.ghostFigure.shiftBy(shift);
           if (this.prevTelemetry) {
             this.prevTelemetry.position.x += shift.x;
             this.prevTelemetry.position.y += shift.y;
@@ -517,14 +607,14 @@ export class GameEngine {
         this.updatePhysicsDiagnostics(this.currTelemetry);
         this.updateWorldDiagnostics();
 
-        // Persist distance progress in ~10 m increments while driving (flushed on pause/reset/unload).
-        if (this.started && this.currTelemetry.distanceMeters - this.lastRecordedRunMeters >= 10) {
+        // Persist valid forward distance progress in ~10 m increments (wrong-way/reverse excluded).
+        if (this.started && this.validRunMeters - this.lastRecordedRunMeters >= 10) {
           this.flushDistanceRecord();
         }
 
         // Detect sudden impact deceleration (barrier/tree/traffic hit) for subtle thump audio.
         const speedDrop = this.prevSpeedMs - this.currTelemetry.speedMs;
-        if (speedDrop > 2.6 && this.currTelemetry.brakeApplied < 0.5) {
+        if (!encounterLocked && speedDrop > 2.6 && this.currTelemetry.brakeApplied < 0.5) {
           this.audio.playImpact(Math.min(1, speedDrop / 9));
         }
         this.prevSpeedMs = this.currTelemetry.speedMs;
@@ -561,7 +651,7 @@ export class GameEngine {
     p.headingDeg = (telemetry.headingRad * 180) / Math.PI;
     p.pitchDeg = (telemetry.pitchRad * 180) / Math.PI;
     p.rollDeg = (telemetry.rollRad * 180) / Math.PI;
-    p.distanceMeters = telemetry.distanceMeters;
+    p.distanceMeters = this.started ? this.validRunMeters : telemetry.distanceMeters;
     p.boostCharge = telemetry.boostCharge;
     p.boostActive = telemetry.boostActive;
     p.posZ = telemetry.position.z;
@@ -604,6 +694,7 @@ export class GameEngine {
     }
     const isCockpit = this.cameraManager.getMode() === 'cockpit';
     this.sceneManager.applyWeather(weather, dt, telemetry, isCockpit);
+    this.ghostFigure.update(dt, this.ghostOpacity);
     const wiperState = this.sceneManager.windshieldEffects.getWiperState();
     this.audio.update({
       speedKmh: telemetry?.speedKmh ?? 0,
@@ -666,6 +757,7 @@ export class GameEngine {
   private handleContextRestored(): void {
     this.clearRecoveryTimer();
     this.sceneManager.handleContextRestored(this.renderer.threeRenderer ?? undefined);
+    this.ghostFigure.handleContextRestored();
     this.gameLoop.resetClock();
     if (!this.userPaused && !document.hidden) {
       this.gameLoop.resume();
@@ -676,11 +768,52 @@ export class GameEngine {
     this.uiCallbacks.onRendererStatusChange('restored', null);
   }
 
+  private spawnWrongWayEncounter(currentS: number, playerLocalPos: { x: number; y: number; z: number }): void {
+    const spline = this.sceneManager.worldStreamer.spline;
+    const rebaser = this.sceneManager.worldStreamer.rebaser;
+    const sampleFrameAt = (s: number) => {
+      const segIdx = Math.floor(s / spline.segmentLength);
+      const frames = spline.sampleSegmentFrames(segIdx);
+      const localFrac = Math.max(0, Math.min(1, (s - segIdx * spline.segmentLength) / spline.segmentLength));
+      const idx = Math.round(localFrac * (frames.length - 1));
+      return frames[idx]!;
+    };
+
+    const ghostS = currentS - this.wrongWay.config.ghostSpawnAheadM;
+    const barrierS =
+      currentS - (this.wrongWay.config.ghostSpawnAheadM - this.wrongWay.config.barrierBufferBeforeGhostM);
+    const ghostFrame = sampleFrameAt(ghostS);
+    const barrierFrame = sampleFrameAt(barrierS);
+    const ghostLocal = rebaser.toLocal(ghostFrame.position);
+    const barrierLocal = rebaser.toLocal(barrierFrame.position);
+
+    // Clear nearby traffic & colliders so nothing interrupts the 10-second sequence.
+    this.sceneManager.trafficManager.clearNear(playerLocalPos, 90);
+    this.physicsWorld.syncTrafficColliders(this.sceneManager.trafficManager.getColliderTargets());
+
+    // Place ghostly figure dead-center on the road facing the player, with invisible barrier right in front.
+    this.ghostFigure.showAt(ghostLocal, { x: playerLocalPos.x, z: playerLocalPos.z });
+    this.physicsWorld.setTemporaryBarrier(
+      { x: barrierLocal.x, y: barrierLocal.y + 1.2, z: barrierLocal.z },
+      barrierFrame.yaw,
+      { x: 9.0, y: 2.2, z: 0.6 },
+    );
+    this.inputManager.clearAll();
+  }
+
+  private clearWrongWaySequence(): void {
+    this.wrongWay.reset();
+    this.ghostOpacity = 0;
+    this.ghostFigure.hide();
+    this.physicsWorld.clearTemporaryBarrier();
+    this.uiCallbacks.onWrongWayUiChange(false, null);
+  }
+
   private flushDistanceRecord(): void {
-    if (!this.started || !this.currTelemetry) {
+    if (!this.started) {
       return;
     }
-    const next = this.currTelemetry.distanceMeters;
+    const next = this.validRunMeters;
     if (next > this.lastRecordedRunMeters) {
       this.uiCallbacks.onDistanceProgress(this.lastRecordedRunMeters, next);
       this.lastRecordedRunMeters = next;
@@ -765,6 +898,10 @@ export class GameEngine {
     window.removeEventListener('beforeunload', this.handleBeforeUnload);
     document.removeEventListener('visibilitychange', this.handleVisibilityChange);
     this.gameLoop.stop();
+    if (import.meta.env.DEV || import.meta.env.MODE === 'e2e') {
+      delete (window as unknown as Record<string, unknown>).__endlessNightDriveE2E;
+    }
+    this.ghostFigure.dispose();
     this.audio.dispose();
     this.sceneManager.dispose();
     this.renderer.dispose();

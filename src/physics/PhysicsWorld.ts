@@ -49,6 +49,7 @@ export class PhysicsWorld implements VehiclePhysicsAdapter, WorldColliderBridge 
   private readonly segmentColliderHandles = new Set<number>();
   private readonly barrierColliders = new Map<number, InstanceType<RapierModule['Collider']>>();
   private readonly obstacleColliders = new Map<number, Array<InstanceType<RapierModule['Collider']>>>();
+  private temporaryBarrier: InstanceType<RapierModule['Collider']> | null = null;
   private readonly trafficBodies = new Map<
     number,
     {
@@ -285,6 +286,41 @@ export class PhysicsWorld implements VehiclePhysicsAdapter, WorldColliderBridge 
     this.trafficBodies.clear();
   }
 
+  setTemporaryBarrier(pos: Vec3, yaw: number, halfExtents: Vec3): void {
+    if (!this.rapier || !this.world || this.disposed) {
+      return;
+    }
+    this.clearTemporaryBarrier();
+    const halfYaw = yaw * 0.5;
+    const desc = this.rapier.ColliderDesc.cuboid(halfExtents.x, halfExtents.y, halfExtents.z)
+      .setTranslation(pos.x, pos.y, pos.z)
+      .setRotation({ x: 0, y: Math.sin(halfYaw), z: 0, w: Math.cos(halfYaw) })
+      .setFriction(0.85)
+      .setRestitution(0.0);
+    this.temporaryBarrier = this.world.createCollider(desc);
+  }
+
+  clearTemporaryBarrier(): void {
+    if (!this.world || this.disposed || !this.temporaryBarrier) {
+      return;
+    }
+    this.world.removeCollider(this.temporaryBarrier, false);
+    this.temporaryBarrier = null;
+  }
+
+  dampEncounterStop(dt: number): void {
+    if (!this.chassisBody || this.disposed) {
+      return;
+    }
+    const lv = this.chassisBody.linvel();
+    const av = this.chassisBody.angvel();
+    const factor = Math.exp(-3.2 * Math.max(0.001, dt));
+    const vx = Math.abs(lv.x) < 0.08 ? 0 : lv.x * factor;
+    const vz = Math.abs(lv.z) < 0.08 ? 0 : lv.z * factor;
+    this.chassisBody.setLinvel({ x: vx, y: lv.y, z: vz }, true);
+    this.chassisBody.setAngvel({ x: av.x * 0.8, y: av.y * 0.7, z: av.z * 0.8 }, true);
+  }
+
   removeRoadSegmentCollider(segmentIndex: number): void {
     if (!this.world || this.disposed) {
       return;
@@ -330,6 +366,10 @@ export class PhysicsWorld implements VehiclePhysicsAdapter, WorldColliderBridge 
     for (const rec of this.trafficBodies.values()) {
       const t = rec.body.translation();
       rec.body.setTranslation({ x: t.x + delta.x, y: t.y + delta.y, z: t.z + delta.z }, true);
+    }
+    if (this.temporaryBarrier) {
+      const t = this.temporaryBarrier.translation();
+      this.temporaryBarrier.setTranslation({ x: t.x + delta.x, y: t.y + delta.y, z: t.z + delta.z });
     }
   }
 
@@ -502,6 +542,7 @@ export class PhysicsWorld implements VehiclePhysicsAdapter, WorldColliderBridge 
     this.segmentColliderHandles.clear();
     this.barrierColliders.clear();
     this.obstacleColliders.clear();
+    this.temporaryBarrier = null;
     this.trafficBodies.clear();
     this.chassisCollider = null;
     this.chassisBody = null;

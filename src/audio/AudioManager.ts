@@ -269,6 +269,63 @@ export class AudioManager {
     }
   }
 
+  /** Subtle unsettling low dissonant drone + distant cold wind sigh for the 2 km wrong-way warning. */
+  playOminousCue(): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running' || !this.sfxGain) return;
+    const now = ctx.currentTime;
+    const dur = 4.6;
+
+    const droneA = ctx.createOscillator();
+    const droneB = ctx.createOscillator();
+    droneA.type = 'sine';
+    droneB.type = 'triangle';
+    droneA.frequency.setValueAtTime(55, now);
+    droneA.frequency.linearRampToValueAtTime(49, now + dur);
+    droneB.frequency.setValueAtTime(58.4, now);
+    droneB.frequency.linearRampToValueAtTime(51.8, now + dur);
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(190, now);
+    lp.frequency.linearRampToValueAtTime(120, now + dur);
+
+    const dg = ctx.createGain();
+    dg.gain.setValueAtTime(0.0001, now);
+    dg.gain.exponentialRampToValueAtTime(0.24, now + 1.4);
+    dg.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+    droneA.connect(lp);
+    droneB.connect(lp);
+    lp.connect(dg);
+    dg.connect(this.sfxGain);
+    droneA.start(now);
+    droneB.start(now);
+    droneA.stop(now + dur + 0.05);
+    droneB.stop(now + dur + 0.05);
+
+    if (this.pinkBuffer) {
+      const sigh = ctx.createBufferSource();
+      sigh.buffer = this.pinkBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(340, now);
+      bp.frequency.exponentialRampToValueAtTime(190, now + dur);
+      bp.Q.value = 3.2;
+
+      const sg = ctx.createGain();
+      sg.gain.setValueAtTime(0.0001, now);
+      sg.gain.exponentialRampToValueAtTime(0.11, now + 1.2);
+      sg.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+      sigh.connect(bp);
+      bp.connect(sg);
+      sg.connect(this.sfxGain);
+      sigh.start(now, Math.random() * 1.4, dur + 0.05);
+      sigh.stop(now + dur + 0.06);
+    }
+  }
+
   /** Crisp mechanical switch click for headlights, camera, and weather toggles. */
   playUiClick(): void {
     const ctx = this.ctx;

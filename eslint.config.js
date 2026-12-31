@@ -24,7 +24,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['src/{engine,physics,diagnostics,vehicle,world,environment,weather,traffic,audio,controls}/**/*.ts'],
+    files: ['src/{engine,physics,diagnostics,vehicle,world,environment,weather,traffic,audio,controls,easterEgg}/**/*.ts'],
     rules: {
       'no-restricted-imports': [
         'error',
