@@ -7,7 +7,7 @@ import {
 } from '../../progress/nickname.ts';
 import { formatDistanceKm } from '../../state/driveRecords.ts';
 import { useGameStore } from '../../state/gameStore.ts';
-import { CloseIcon } from '../Icons.tsx';
+import { CloseIcon, PenIcon } from '../Icons.tsx';
 
 function formatSyncTime(iso: string | null): string {
   if (!iso) return 'Not yet synced';
@@ -33,7 +33,6 @@ export function AccountMenu() {
 
   const [nickInput, setNickInput] = useState(nickname ?? '');
   const [nickEditing, setNickEditing] = useState(false);
-  const [nickSaved, setNickSaved] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [retainLocal, setRetainLocal] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -61,12 +60,10 @@ export function AccountMenu() {
     e.preventDefault();
     setBusy(true);
     setError(null);
-    setNickSaved(false);
     try {
       const cleaned = await saveNickname(nickInput);
       setNickInput(cleaned);
       setNickEditing(false);
-      setNickSaved(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to save nickname.');
     } finally {
@@ -108,9 +105,59 @@ export function AccountMenu() {
         <header className="auth-head">
           <div>
             <span className="bento-kicker">Driver Profile</span>
-            <h2 className="auth-display-name" data-testid="account-nickname-display">
-              {displayLabel}
-            </h2>
+            {!nickEditing ? (
+              <div className="auth-name-row">
+                <h2 className="auth-display-name" data-testid="account-nickname-display">
+                  {displayLabel}
+                </h2>
+                <button
+                  type="button"
+                  className="auth-icon-btn"
+                  onClick={() => {
+                    setNickInput(nickname ?? '');
+                    setError(null);
+                    setNickEditing(true);
+                  }}
+                  aria-label="Edit nickname"
+                  title="Edit nickname"
+                  data-testid="account-edit-nickname"
+                >
+                  <PenIcon size={14} />
+                </button>
+              </div>
+            ) : (
+              <form className="auth-nick-form auth-nick-form-inline" onSubmit={(e) => void handleSaveNickname(e)}>
+                <input
+                  type="text"
+                  maxLength={MAX_NICKNAME_LEN}
+                  placeholder="Choose nickname"
+                  value={nickInput}
+                  onChange={(e) => setNickInput(e.target.value)}
+                  disabled={busy}
+                  data-testid="account-nickname-input"
+                  autoFocus
+                />
+                <button
+                  type="submit"
+                  className="auth-btn-accent auth-btn-sm"
+                  disabled={busy}
+                  data-testid="account-nickname-save"
+                >
+                  Save
+                </button>
+                <button
+                  type="button"
+                  className="auth-btn-ghost auth-btn-sm"
+                  onClick={() => {
+                    setNickEditing(false);
+                    setError(null);
+                  }}
+                  disabled={busy}
+                >
+                  Cancel
+                </button>
+              </form>
+            )}
             {masked && (
               <p className="auth-masked-email" data-testid="account-email-masked">
                 {masked}
@@ -123,7 +170,6 @@ export function AccountMenu() {
             onClick={() => {
               setConfirmDelete(false);
               setNickEditing(false);
-              setNickSaved(false);
               setError(null);
               closeAccountMenu();
             }}
@@ -134,59 +180,6 @@ export function AccountMenu() {
         </header>
 
         <div className="jd-lightbar-line auth-lightbar-left" aria-hidden="true" />
-
-        {!nickEditing ? (
-          <div className="auth-surface-row">
-            <span className="bento-kicker">
-              {nickSaved ? 'Nickname Saved' : 'In-Game Nickname'}
-            </span>
-            <button
-              type="button"
-              className="poster-stats-btn"
-              onClick={() => {
-                setNickInput(nickname ?? '');
-                setNickSaved(false);
-                setError(null);
-                setNickEditing(true);
-              }}
-              data-testid="account-edit-nickname"
-            >
-              {nickname ? 'Change' : 'Set'}
-            </button>
-          </div>
-        ) : (
-          <form className="auth-nick-form" onSubmit={(e) => void handleSaveNickname(e)}>
-            <input
-              type="text"
-              maxLength={MAX_NICKNAME_LEN}
-              placeholder="Choose nickname"
-              value={nickInput}
-              onChange={(e) => setNickInput(e.target.value)}
-              disabled={busy}
-              data-testid="account-nickname-input"
-              autoFocus
-            />
-            <button
-              type="submit"
-              className="auth-btn-accent auth-btn-sm"
-              disabled={busy}
-              data-testid="account-nickname-save"
-            >
-              Save
-            </button>
-            <button
-              type="button"
-              className="auth-btn-ghost auth-btn-sm"
-              onClick={() => {
-                setNickEditing(false);
-                setError(null);
-              }}
-              disabled={busy}
-            >
-              Cancel
-            </button>
-          </form>
-        )}
 
         <div className="auth-stats">
           <div>

@@ -1960,8 +1960,43 @@ body,
   color: var(--text);
 }
 
+.auth-name-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 3px;
+}
+
+.auth-icon-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--muted);
+  cursor: pointer;
+  transition: color 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.auth-icon-btn:hover,
+.auth-icon-btn:focus-visible {
+  outline: none;
+  color: #ffffff;
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.auth-nick-form-inline {
+  margin-top: 6px;
+}
+
 .auth-display-name {
-  margin: 3px 0 0;
+  margin: 0;
   font-size: 22px;
   font-weight: 300;
   letter-spacing: 0.14em;

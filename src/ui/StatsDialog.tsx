@@ -1,6 +1,5 @@
-import { useState } from 'react';
 import { useAuth } from '../auth/AuthProvider.tsx';
-import { MAX_NICKNAME_LEN, getSafeDisplayNickname } from '../progress/nickname.ts';
+import { getSafeDisplayNickname } from '../progress/nickname.ts';
 import { formatDistanceKm } from '../state/driveRecords.ts';
 import { useGameStore } from '../state/gameStore.ts';
 import { CloseIcon } from './Icons.tsx';
@@ -18,12 +17,7 @@ export function StatsDialog() {
   const records = useGameStore((s) => s.records);
   const metrics = useGameStore((s) => s.metrics);
   const nickname = useGameStore((s) => s.nickname);
-  const { accountState, saveNickname } = useAuth();
-
-  const [editing, setEditing] = useState(false);
-  const [nickDraft, setNickDraft] = useState(nickname ?? '');
-  const [nickError, setNickError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  const { accountState } = useAuth();
 
   if (!statsOpen) {
     return null;
@@ -36,20 +30,6 @@ export function StatsDialog() {
   const mapTotal = Math.max(1, metrics.forestDistanceMeters + metrics.mountainPassDistanceMeters);
   const forestPct = Math.round((metrics.forestDistanceMeters / mapTotal) * 100);
   const mountainPct = Math.round((metrics.mountainPassDistanceMeters / mapTotal) * 100);
-
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSaving(true);
-    setNickError(null);
-    try {
-      await saveNickname(nickDraft);
-      setEditing(false);
-    } catch (err) {
-      setNickError(err instanceof Error ? err.message : 'Unable to save nickname.');
-    } finally {
-      setSaving(false);
-    }
-  };
 
   return (
     <div
@@ -69,71 +49,16 @@ export function StatsDialog() {
                 {displayName}
               </h2>
             </div>
-            <div className="stats-hero-actions">
-              {!editing && (
-                <button
-                  type="button"
-                  className="poster-stats-btn"
-                  onClick={() => {
-                    setNickDraft(nickname ?? '');
-                    setNickError(null);
-                    setEditing(true);
-                  }}
-                  data-testid="stats-edit-nickname"
-                >
-                  {nickname ? 'Edit Nickname' : 'Set Nickname'}
-                </button>
-              )}
-              <button
-                type="button"
-                className="setup-close-btn"
-                onClick={() => {
-                  setEditing(false);
-                  setNickError(null);
-                  setStatsOpen(false);
-                }}
-                aria-label="Close stats"
-                data-testid="stats-close"
-              >
-                <CloseIcon size={16} />
-              </button>
-            </div>
+            <button
+              type="button"
+              className="setup-close-btn"
+              onClick={() => setStatsOpen(false)}
+              aria-label="Close stats"
+              data-testid="stats-close"
+            >
+              <CloseIcon size={16} />
+            </button>
           </div>
-
-          {editing && (
-            <form className="auth-nick-form" onSubmit={(e) => void handleSave(e)}>
-              <input
-                type="text"
-                maxLength={MAX_NICKNAME_LEN}
-                placeholder="Choose a custom nickname"
-                value={nickDraft}
-                onChange={(e) => setNickDraft(e.target.value)}
-                disabled={saving}
-                data-testid="stats-nickname-input"
-                autoFocus
-              />
-              <button
-                type="submit"
-                className="auth-btn-accent auth-btn-sm"
-                disabled={saving}
-                data-testid="stats-nickname-save"
-              >
-                Save
-              </button>
-              <button
-                type="button"
-                className="auth-btn-ghost auth-btn-sm"
-                onClick={() => {
-                  setEditing(false);
-                  setNickError(null);
-                }}
-                disabled={saving}
-              >
-                Cancel
-              </button>
-            </form>
-          )}
-          {nickError && <div className="auth-error">{nickError}</div>}
 
           <div className="jd-lightbar-line auth-lightbar-left" aria-hidden="true" />
 

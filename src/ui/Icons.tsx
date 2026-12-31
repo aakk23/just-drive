@@ -189,6 +189,14 @@ export function BrakePedalIcon({ size = 38, className }: IconProps) {
   );
 }
 
+export function PenIcon({ size = 14, className }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} fill="none" className={className} aria-hidden="true">
+      <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5Z" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 export function GasPedalIcon({ size = 40, className }: IconProps) {
   return (
     <svg viewBox="0 0 48 64" width={size} height={Math.round(size * 1.33)} fill="none" className={className} aria-hidden="true">
