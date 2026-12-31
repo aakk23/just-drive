@@ -1,38 +1,79 @@
 import type { SupabaseClient, User } from '@supabase/supabase-js';
+import { validateNickname } from '../progress/nickname.ts';
 import type { AuthUserSummary } from './authTypes.ts';
 
+/**
+ * Intentionally excludes OAuth real name / raw email from in-game `displayName` so
+ * private account details are never shown publicly or during stats/gameplay screens.
+ */
 export function mapSupabaseUser(user: User | null): AuthUserSummary | null {
   if (!user) return null;
-  const meta = (user.user_metadata ?? {}) as Record<string, unknown>;
-  const rawName =
-    typeof meta.full_name === 'string'
-      ? meta.full_name
-      : typeof meta.name === 'string'
-        ? meta.name
-        : null;
   return {
     id: user.id,
     email: user.email ?? null,
-    displayName: rawName,
+    displayName: null,
   };
 }
 
 /**
- * Ensures a row exists in `public.profiles` for the signed-in user.
- * Uses RLS-guarded upsert keyed by `auth.uid()` (no SECURITY DEFINER trigger required).
+ * Ensures a row exists in `public.profiles` for the signed-in user without storing
+ * their real Google/OAuth name or email prefix as their public nickname.
  */
 export async function ensureUserProfile(
   client: SupabaseClient,
   user: AuthUserSummary,
+  preferredNickname?: string | null,
 ): Promise<void> {
+  const safeNick = preferredNickname ? validateNickname(preferredNickname) : null;
   await client.from('profiles').upsert(
     {
       id: user.id,
-      display_name: user.displayName ?? user.email?.split('@')[0] ?? 'Driver',
+      display_name: safeNick?.valid ? safeNick.cleaned : null,
       updated_at: new Date().toISOString(),
     },
     { onConflict: 'id', ignoreDuplicates: true },
   );
+}
+
+/** Fetches the player's custom nickname (`profiles.display_name`) from Supabase. */
+export async function fetchRemoteNickname(
+  client: SupabaseClient,
+  userId: string,
+): Promise<string | null> {
+  const { data, error } = await client
+    .from('profiles')
+    .select('display_name')
+    .eq('id', userId)
+    .maybeSingle();
+  if (error || !data) return null;
+  const raw = (data as { display_name?: string | null }).display_name;
+  if (!raw) return null;
+  const check = validateNickname(raw);
+  return check.valid ? check.cleaned : null;
+}
+
+/** Updates the player's custom nickname in `public.profiles`. */
+export async function updateRemoteNickname(
+  client: SupabaseClient,
+  userId: string,
+  nickname: string,
+): Promise<string> {
+  const check = validateNickname(nickname);
+  if (!check.valid) {
+    throw new Error(check.error || 'Invalid nickname.');
+  }
+  const { error } = await client.from('profiles').upsert(
+    {
+      id: userId,
+      display_name: check.cleaned,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'id' },
+  );
+  if (error) {
+    throw new Error(error.message || 'Unable to save nickname.');
+  }
+  return check.cleaned;
 }
 
 /** Sends a passwordless email OTP / magic link via Supabase Auth. */

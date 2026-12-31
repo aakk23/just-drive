@@ -1,12 +1,14 @@
 import { useAuth } from '../../auth/AuthProvider.tsx';
+import { getSafeDisplayNickname } from '../../progress/nickname.ts';
+import { useGameStore } from '../../state/gameStore.ts';
 
 export function AccountChip() {
-  const { accountState, user, syncStatus, openLogin, openAccountMenu } = useAuth();
+  const { accountState, syncStatus, openLogin, openAccountMenu } = useAuth();
+  const nickname = useGameStore((s) => s.nickname);
 
   const isSignedIn = accountState === 'authenticated' || accountState === 'offline_authenticated';
-  const label = isSignedIn
-    ? user?.displayName || user?.email?.split('@')[0] || 'Account'
-    : 'Guest';
+  // Never expose real OAuth name or email address in the HUD/Start Menu.
+  const label = getSafeDisplayNickname(nickname, isSignedIn);
 
   const dotClass = !isSignedIn
     ? 'account-dot-guest'

@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { GameEngine } from '../engine/GameEngine.ts';
 import { migrateGuestToAccount } from '../progress/progressMigration.ts';
 import { EMPTY_PLAYER_METRICS } from '../progress/playerMetrics.ts';
+import { validateNickname } from '../progress/nickname.ts';
 import { progressService } from '../progress/progressService.ts';
 import type { MigrationResult } from '../progress/progressTypes.ts';
 import { getSupabaseClient, isSupabaseConfigured } from '../services/supabase.ts';
@@ -10,9 +11,11 @@ import { SyncCoordinator, type SyncStatusSnapshot } from '../sync/syncCoordinato
 import {
   deleteRemoteAccount,
   ensureUserProfile,
+  fetchRemoteNickname,
   mapSupabaseUser,
   sendEmailOtp,
   signInWithGoogleOAuth,
+  updateRemoteNickname,
   verifyEmailOtp,
 } from './authService.ts';
 import type { AccountState, AuthUserSummary } from './authTypes.ts';
@@ -37,6 +40,7 @@ interface AuthContextValue {
   verifyOtp: (email: string, code: string) => Promise<void>;
   signInGoogle: () => Promise<void>;
   runGuestMigration: () => Promise<MigrationResult | null>;
+  saveNickname: (nickname: string) => Promise<string>;
   syncNow: () => Promise<void>;
   signOut: () => Promise<void>;
   deleteAccount: (retainLocalCopy: boolean) => Promise<void>;
@@ -162,7 +166,16 @@ export function AuthProvider({ children, engineRef }: AuthProviderProps) {
       await progressService.init();
       const identity = progressService.getGuestIdentity();
       if (identity && navigator.onLine !== false) {
-        await ensureUserProfile(client, nextUser).catch(() => {});
+        const localNick = useGameStore.getState().nickname;
+        await ensureUserProfile(client, nextUser, localNick).catch(() => {});
+        const remoteNick = await fetchRemoteNickname(client, nextUser.id).catch(() => null);
+        if (remoteNick) {
+          useGameStore.getState().setNickname(remoteNick);
+          setUser((prev) => (prev ? { ...prev, displayName: remoteNick } : prev));
+        } else if (localNick) {
+          await updateRemoteNickname(client, nextUser.id, localNick).catch(() => {});
+          setUser((prev) => (prev ? { ...prev, displayName: localNick } : prev));
+        }
         const existingLedger = await progressService.repo.getMigrationEntry(
           nextUser.id,
           identity.guestId,
@@ -236,6 +249,20 @@ export function AuthProvider({ children, engineRef }: AuthProviderProps) {
     await signInWithGoogleOAuth(client);
   }, []);
 
+  const saveNickname = useCallback(async (raw: string): Promise<string> => {
+    const check = validateNickname(raw);
+    if (!check.valid) {
+      throw new Error(check.error || 'Invalid nickname.');
+    }
+    const client = getSupabaseClient();
+    if (client && user && navigator.onLine !== false) {
+      await updateRemoteNickname(client, user.id, check.cleaned);
+    }
+    useGameStore.getState().setNickname(check.cleaned);
+    setUser((prev) => (prev ? { ...prev, displayName: check.cleaned } : prev));
+    return check.cleaned;
+  }, [user]);
+
   const syncNow = useCallback(async () => {
     await coordinatorRef.current?.syncNow();
   }, []);
@@ -271,6 +298,7 @@ export function AuthProvider({ children, engineRef }: AuthProviderProps) {
           totalDrives: 0,
         });
         useGameStore.getState().replaceMetrics({ ...EMPTY_PLAYER_METRICS });
+        useGameStore.getState().setNickname(null);
       } else {
         const all = await progressService.repo.getAllSessions();
         await progressService.repo.saveSessions(
@@ -322,6 +350,7 @@ export function AuthProvider({ children, engineRef }: AuthProviderProps) {
       verifyOtp,
       signInGoogle,
       runGuestMigration,
+      saveNickname,
       syncNow,
       signOut,
       deleteAccount,
@@ -341,6 +370,7 @@ export function AuthProvider({ children, engineRef }: AuthProviderProps) {
       verifyOtp,
       signInGoogle,
       runGuestMigration,
+      saveNickname,
       syncNow,
       signOut,
       deleteAccount,

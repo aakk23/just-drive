@@ -24,6 +24,10 @@ import {
   type MetricsDelta,
   type PlayerMetrics,
 } from '../progress/playerMetrics.ts';
+import {
+  loadLocalNickname,
+  saveLocalNickname,
+} from '../progress/nickname.ts';
 
 interface GameUiState {
   rendererStatus: RendererStatus;
@@ -45,6 +49,7 @@ interface GameUiState {
   tiltMessage: string | null;
   records: DriveRecords;
   metrics: PlayerMetrics;
+  nickname: string | null;
   currentRunMeters: number;
   newBestReached: boolean;
   wrongWayVisible: boolean;
@@ -71,6 +76,7 @@ interface GameUiState {
   replaceRecords: (records: DriveRecords) => void;
   recordMetricsDelta: (delta: MetricsDelta) => void;
   replaceMetrics: (metrics: PlayerMetrics) => void;
+  setNickname: (nickname: string | null) => void;
   resetCurrentRunMeters: () => void;
   clearNewBestFlag: () => void;
   setWrongWayUi: (visible: boolean, sinisterMessage: string | null, blackoutOpacity?: number) => void;
@@ -98,6 +104,7 @@ export const useGameStore = create<GameUiState>((set) => ({
   tiltMessage: null,
   records: loadDriveRecords(),
   metrics: loadPlayerMetrics(),
+  nickname: loadLocalNickname(),
   currentRunMeters: 0,
   newBestReached: false,
   wrongWayVisible: false,
@@ -237,6 +244,10 @@ export const useGameStore = create<GameUiState>((set) => ({
   replaceMetrics: (metrics) => {
     savePlayerMetrics(metrics);
     set({ metrics });
+  },
+  setNickname: (nickname) => {
+    saveLocalNickname(nickname);
+    set({ nickname });
   },
   resetCurrentRunMeters: () => {
     void progressService.completeActiveSession();

@@ -7,6 +7,7 @@ export interface DriveRecords {
 export interface StorageLike {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
+  removeItem?(key: string): void;
 }
 
 export const DRIVE_RECORDS_STORAGE_KEY = 'endless-night-drive:records:v1';

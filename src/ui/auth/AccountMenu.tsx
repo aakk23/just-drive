@@ -1,5 +1,10 @@
 import { useState } from 'react';
 import { useAuth } from '../../auth/AuthProvider.tsx';
+import {
+  MAX_NICKNAME_LEN,
+  getSafeDisplayNickname,
+  maskEmail,
+} from '../../progress/nickname.ts';
 import { formatDistanceKm } from '../../state/driveRecords.ts';
 import { useGameStore } from '../../state/gameStore.ts';
 import { CloseIcon } from '../Icons.tsx';
@@ -18,12 +23,17 @@ export function AccountMenu() {
     user,
     accountState,
     syncStatus,
+    saveNickname,
     syncNow,
     signOut,
     deleteAccount,
   } = useAuth();
   const records = useGameStore((s) => s.records);
+  const nickname = useGameStore((s) => s.nickname);
 
+  const [nickInput, setNickInput] = useState(nickname ?? '');
+  const [nickEditing, setNickEditing] = useState(false);
+  const [nickSaved, setNickSaved] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [retainLocal, setRetainLocal] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -32,6 +42,26 @@ export function AccountMenu() {
   if (!accountMenuOpen || !user) {
     return null;
   }
+
+  const displayLabel = getSafeDisplayNickname(nickname, true);
+  const masked = maskEmail(user.email);
+
+  const handleSaveNickname = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    setNickSaved(false);
+    try {
+      const cleaned = await saveNickname(nickInput);
+      setNickInput(cleaned);
+      setNickEditing(false);
+      setNickSaved(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to save nickname.');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const stateLabel =
     accountState === 'offline_authenticated' || syncStatus.state === 'offline'
@@ -62,14 +92,20 @@ export function AccountMenu() {
       <div className="auth-card">
         <div className="auth-head">
           <div>
-            <h2 className="auth-title">{user.displayName || 'Driver'}</h2>
-            <p className="auth-sub">{user.email}</p>
+            <h2 className="auth-title" data-testid="account-nickname-display">{displayLabel}</h2>
+            {masked && (
+              <p className="auth-sub" data-testid="account-email-masked">
+                Private account: {masked}
+              </p>
+            )}
           </div>
           <button
             type="button"
             className="setup-close-btn"
             onClick={() => {
               setConfirmDelete(false);
+              setNickEditing(false);
+              setNickSaved(false);
               setError(null);
               closeAccountMenu();
             }}
@@ -78,6 +114,59 @@ export function AccountMenu() {
             <CloseIcon size={15} />
           </button>
         </div>
+
+        {!nickEditing ? (
+          <div className="auth-nick-row">
+            <span className="auth-sync-label">
+              {nickSaved ? 'Nickname saved' : 'In-game nickname'}
+            </span>
+            <button
+              type="button"
+              className="poster-stats-btn"
+              onClick={() => {
+                setNickInput(nickname ?? '');
+                setNickSaved(false);
+                setError(null);
+                setNickEditing(true);
+              }}
+              data-testid="account-edit-nickname"
+            >
+              {nickname ? 'Change' : 'Set Nickname'}
+            </button>
+          </div>
+        ) : (
+          <form className="auth-nick-form" onSubmit={(e) => void handleSaveNickname(e)}>
+            <input
+              type="text"
+              maxLength={MAX_NICKNAME_LEN}
+              placeholder="Choose a nickname"
+              value={nickInput}
+              onChange={(e) => setNickInput(e.target.value)}
+              disabled={busy}
+              data-testid="account-nickname-input"
+              autoFocus
+            />
+            <button
+              type="submit"
+              className="auth-btn-primary"
+              disabled={busy}
+              data-testid="account-nickname-save"
+            >
+              Save
+            </button>
+            <button
+              type="button"
+              className="auth-btn-ghost"
+              onClick={() => {
+                setNickEditing(false);
+                setError(null);
+              }}
+              disabled={busy}
+            >
+              Cancel
+            </button>
+          </form>
+        )}
 
         <div className="auth-stats">
           <div>

@@ -1,3 +1,6 @@
+import { useState } from 'react';
+import { useAuth } from '../auth/AuthProvider.tsx';
+import { MAX_NICKNAME_LEN, getSafeDisplayNickname } from '../progress/nickname.ts';
 import { formatDistanceKm } from '../state/driveRecords.ts';
 import { useGameStore } from '../state/gameStore.ts';
 import { CloseIcon } from './Icons.tsx';
@@ -14,10 +17,35 @@ export function StatsDialog() {
   const setStatsOpen = useGameStore((s) => s.setStatsOpen);
   const records = useGameStore((s) => s.records);
   const metrics = useGameStore((s) => s.metrics);
+  const nickname = useGameStore((s) => s.nickname);
+  const { accountState, saveNickname } = useAuth();
+
+  const [editing, setEditing] = useState(false);
+  const [nickDraft, setNickDraft] = useState(nickname ?? '');
+  const [nickError, setNickError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
   if (!statsOpen) {
     return null;
   }
+
+  const isSignedIn = accountState === 'authenticated' || accountState === 'offline_authenticated';
+  // Never reveal account name or email while displaying stats.
+  const displayName = getSafeDisplayNickname(nickname, isSignedIn);
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setNickError(null);
+    try {
+      await saveNickname(nickDraft);
+      setEditing(false);
+    } catch (err) {
+      setNickError(err instanceof Error ? err.message : 'Unable to save nickname.');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <div
@@ -30,19 +58,74 @@ export function StatsDialog() {
       <div className="auth-card stats-card">
         <div className="auth-head">
           <div>
-            <h2 className="auth-title">Driver Stats</h2>
-            <p className="auth-sub">Lifetime telemetry tracked for future awards.</p>
+            <h2 className="auth-title" data-testid="stats-driver-name">{displayName}</h2>
+            <p className="auth-sub">Driver stats tracked for future awards.</p>
           </div>
           <button
             type="button"
             className="setup-close-btn"
-            onClick={() => setStatsOpen(false)}
+            onClick={() => {
+              setEditing(false);
+              setNickError(null);
+              setStatsOpen(false);
+            }}
             aria-label="Close stats"
             data-testid="stats-close"
           >
             <CloseIcon size={15} />
           </button>
         </div>
+
+        {!editing ? (
+          <div className="auth-nick-row">
+            <span className="auth-sync-label">Custom nickname</span>
+            <button
+              type="button"
+              className="poster-stats-btn"
+              onClick={() => {
+                setNickDraft(nickname ?? '');
+                setNickError(null);
+                setEditing(true);
+              }}
+              data-testid="stats-edit-nickname"
+            >
+              {nickname ? 'Edit' : 'Set Nickname'}
+            </button>
+          </div>
+        ) : (
+          <form className="auth-nick-form" onSubmit={(e) => void handleSave(e)}>
+            <input
+              type="text"
+              maxLength={MAX_NICKNAME_LEN}
+              placeholder="Choose a nickname"
+              value={nickDraft}
+              onChange={(e) => setNickDraft(e.target.value)}
+              disabled={saving}
+              data-testid="stats-nickname-input"
+              autoFocus
+            />
+            <button
+              type="submit"
+              className="auth-btn-primary"
+              disabled={saving}
+              data-testid="stats-nickname-save"
+            >
+              Save
+            </button>
+            <button
+              type="button"
+              className="auth-btn-ghost"
+              onClick={() => {
+                setEditing(false);
+                setNickError(null);
+              }}
+              disabled={saving}
+            >
+              Cancel
+            </button>
+          </form>
+        )}
+        {nickError && <div className="auth-error">{nickError}</div>}
 
         <section className="stats-section">
           <span className="stats-kicker">Overview</span>
