@@ -14,7 +14,10 @@ export interface TrafficColliderTarget {
   spawnVel: Vec3;
   targetPos: Vec3;
   targetYaw: number;
+  targetPitch: number;
   targetVel: Vec3;
+  targetYawRate: number;
+  targetAccel: Vec3;
   driveEnabled: boolean;
 }
 
@@ -201,10 +204,12 @@ export class PhysicsWorld implements VehiclePhysicsAdapter, WorldColliderBridge 
     for (const e of entries) {
       aliveIds.add(e.id);
       let rec = this.trafficBodies.get(e.id);
+      const halfPitch = e.targetPitch * 0.5;
+      const pitchQuat = { x: Math.sin(halfPitch), y: 0, z: 0, w: Math.cos(halfPitch) };
       if (!rec) {
         const halfYaw = e.spawnYaw * 0.5;
         // Real dynamic 1,380 kg body so impacts deflect & spin BOTH cars instead of throwing the player!
-        // Yaw-only rotation lock keeps traffic upright on the highway (never flips/ramps player).
+        // Yaw-only rotation lock keeps traffic upright on the highway while collider pitch aligns to road grade.
         const bodyDesc = this.rapier.RigidBodyDesc.dynamic()
           .setTranslation(e.spawnPos.x, e.spawnPos.y, e.spawnPos.z)
           .setRotation({ x: 0, y: Math.sin(halfYaw), z: 0, w: Math.cos(halfYaw) })
@@ -222,12 +227,16 @@ export class PhysicsWorld implements VehiclePhysicsAdapter, WorldColliderBridge 
           );
         const body = this.world.createRigidBody(bodyDesc);
         const colDesc = this.rapier.ColliderDesc.cuboid(0.86, 0.50, 2.08)
+          .setRotation(pitchQuat)
           .setMass(0)
           .setFriction(0.14)
           .setRestitution(0.18);
         const collider = this.world.createCollider(colDesc, body);
         rec = { body, collider };
         this.trafficBodies.set(e.id, rec);
+      } else {
+        // Keep collider pitched parallel to the road slope so bumpers never dig into 14% mountain grades.
+        rec.collider.setRotationWrtParent(pitchQuat);
       }
 
       const pos = rec.body.translation();
@@ -236,16 +245,24 @@ export class PhysicsWorld implements VehiclePhysicsAdapter, WorldColliderBridge 
       const av = rec.body.angvel();
       const yaw = Math.atan2(2 * (rot.w * rot.y + rot.x * rot.z), 1 - 2 * (rot.y * rot.y + rot.z * rot.z));
 
-      // Gentle vertical support keeps dynamic traffic gliding smoothly on the road without scraping.
+      // Vertical support matches road grade feedforward + spring-damper so traffic stays flush on hills.
       const yErr = e.targetPos.y - pos.y;
-      const fy = 1380 * (9.81 + Math.max(-25, Math.min(25, yErr * 42 - lv.y * 10)));
+      const vyErr = e.targetVel.y - lv.y;
+      const fy = 1380 * (9.81 + Math.max(-25, Math.min(25, yErr * 48 + vyErr * 12)));
 
       if (e.driveEnabled) {
-        // Responsive lane-following spring-damper & cruise drive (tracks mountain U-turns smoothly, yields on impact!).
-        const fx = 1380 * (Math.max(-22, Math.min(22, (e.targetPos.x - pos.x) * 6.5 + (e.targetVel.x - lv.x) * 4.2)));
-        const fz = 1380 * (Math.max(-22, Math.min(22, (e.targetPos.z - pos.z) * 6.5 + (e.targetVel.z - lv.z) * 4.2)));
+        // Feedforward centripetal accel + yaw-rate torque eliminate lag on tight 180° Mountain Pass hairpins
+        // while keeping the body dynamic so player impacts genuinely deflect & spin traffic.
+        const ax = e.targetAccel.x + (e.targetPos.x - pos.x) * 8.5 + (e.targetVel.x - lv.x) * 5.2;
+        const az = e.targetAccel.z + (e.targetPos.z - pos.z) * 8.5 + (e.targetVel.z - lv.z) * 5.2;
+        const fx = 1380 * Math.max(-26, Math.min(26, ax));
+        const fz = 1380 * Math.max(-26, Math.min(26, az));
         const yawErr = wrapAngleRad(e.targetYaw - yaw);
-        const ty = Math.max(-9500, Math.min(9500, yawErr * 6800 - av.y * 3600));
+        const dampingComp = 2.4 * 2450 * e.targetYawRate;
+        const ty = Math.max(
+          -18000,
+          Math.min(18000, yawErr * 14500 + (e.targetYawRate - av.y) * 6500 + dampingComp),
+        );
         rec.body.resetForces(true);
         rec.body.resetTorques(true);
         rec.body.addForce({ x: fx, y: fy, z: fz }, true);

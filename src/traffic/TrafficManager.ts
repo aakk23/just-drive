@@ -43,7 +43,10 @@ export interface TrafficColliderTargetInput {
   spawnVel: Vec3;
   targetPos: Vec3;
   targetYaw: number;
+  targetPitch: number;
   targetVel: Vec3;
+  targetYawRate: number;
+  targetAccel: Vec3;
   driveEnabled: boolean;
 }
 
@@ -373,10 +376,23 @@ export class TrafficManager {
         z: f.position.z + f.right.z * a.state.laneOffset,
       });
       const yaw = a.state.direction === 1 ? f.yaw : f.yaw + Math.PI;
+      const targetPitch =
+        Math.asin(Math.max(-0.22, Math.min(0.22, f.tangent.y))) * a.state.direction;
       const vx = f.tangent.x * a.state.direction * a.currentSpeedMs;
       const vy = f.tangent.y * a.state.direction * a.currentSpeedMs;
       const vz = f.tangent.z * a.state.direction * a.currentSpeedMs;
       const spawnVel = { x: vx, y: vy, z: vz };
+
+      // Feedforward yaw-rate and centripetal acceleration keep dynamic cars locked to their lane
+      // through tight Mountain Pass 180° hairpins without triggering false impact states.
+      const driveActive = a.state.impactedTimer <= 0;
+      const targetYawRate = driveActive ? f.curvature * a.state.direction * a.currentSpeedMs : 0;
+      const centripetalMag = driveActive ? a.currentSpeedMs * a.currentSpeedMs * f.curvature : 0;
+      const targetAccel: Vec3 = {
+        x: -f.right.x * centripetalMag,
+        y: 0,
+        z: -f.right.z * centripetalMag,
+      };
 
       return {
         id: a.state.id,
@@ -385,8 +401,11 @@ export class TrafficManager {
         spawnVel,
         targetPos: local,
         targetYaw: yaw,
+        targetPitch,
         targetVel: spawnVel,
-        driveEnabled: a.state.impactedTimer <= 0,
+        targetYawRate,
+        targetAccel,
+        driveEnabled: driveActive,
       };
     });
   }
@@ -398,7 +417,8 @@ export class TrafficManager {
     }
 
     let anyNewImpact = false;
-    for (const entry of this.active) {
+    for (let i = this.active.length - 1; i >= 0; i -= 1) {
+      const entry = this.active[i]!;
       const phys = byId.get(entry.state.id);
       if (!phys) continue;
 
@@ -424,8 +444,19 @@ export class TrafficManager {
           )
         : 0;
 
+      // If a genuinely collided car ended up outside the guardrail after coasting, retire it cleanly
+      // instead of dragging it sideways back through guardrails or cliffs.
+      if (wasImpacted && entry.state.impactedTimer === 0 && distErr > 4.2) {
+        this.group.remove(entry.mesh);
+        this.active.splice(i, 1);
+        continue;
+      }
+
       // Only trigger impact release on a real collision impulse (never during sharp mountain U-turns!).
-      if (!wasImpacted && (distErr > 1.85 || yawErr > 0.35 || (entry.ticksAlive > 6 && deltaV > 3.2))) {
+      if (
+        !wasImpacted &&
+        (distErr > 1.85 || yawErr > 0.35 || (entry.ticksAlive > 6 && deltaV > 3.2))
+      ) {
         entry.state.impactedTimer = 3.8;
         anyNewImpact = true;
       }
@@ -438,14 +469,13 @@ export class TrafficManager {
       entry.ticksAlive += 1;
 
       const slopePitch = Math.asin(Math.max(-0.22, Math.min(0.22, f.tangent.y))) * entry.state.direction;
-      entry.mesh.position.set(
-        phys.position.x,
-        f.position.y + this.rebaser.offset.y + 0.34,
-        phys.position.z,
-      );
+      const meshY = wasImpacted
+        ? phys.position.y - (TRAFFIC_BODY_CENTER_OFFSET_Y - 0.34)
+        : f.position.y + this.rebaser.offset.y + 0.34;
+      entry.mesh.position.set(phys.position.x, meshY, phys.position.z);
       entry.mesh.rotation.order = 'YXZ';
       entry.mesh.rotation.y = phys.yaw;
-      entry.mesh.rotation.x = wasImpacted ? 0 : slopePitch;
+      entry.mesh.rotation.x = slopePitch;
     }
 
     return anyNewImpact;
@@ -485,6 +515,11 @@ export class TrafficManager {
       const entry = this.active[i]!;
       if (entry.state.impactedTimer <= 0) {
         let targetSpeed = entry.state.speedMs;
+        // Gently moderate speed through tight Mountain Pass switchbacks for natural cruising & rail margin.
+        const absCurv = Math.abs(this.spline.curvatureAt(entry.state.arcLengthS));
+        if (absCurv > 0.008) {
+          targetSpeed = Math.min(targetSpeed, 11.5);
+        }
         let nearestGap = Infinity;
         let leadSpeed = entry.state.speedMs;
 
@@ -581,10 +616,12 @@ export class TrafficManager {
         const mesh = this.createVehicleMesh(direction, colorId);
         this.placeMeshAtArcLength(mesh, state);
         this.group.add(mesh);
+        const initialSpeedMs =
+          Math.abs(this.spline.curvatureAt(spawnS)) > 0.008 ? Math.min(speedMs, 11.5) : speedMs;
         this.active.push({
           state,
           mesh,
-          currentSpeedMs: speedMs,
+          currentSpeedMs: initialSpeedMs,
           ticksAlive: 0,
           prevVel: null,
           prevLongitudinal: null,
@@ -799,8 +836,8 @@ export class TrafficManager {
       },
       up: a.up,
       yaw: shortestYawLerp(a.yaw, b.yaw, frac),
-      curvature: a.curvature,
-      grade: a.grade,
+      curvature: a.curvature + (b.curvature - a.curvature) * frac,
+      grade: a.grade + (b.grade - a.grade) * frac,
     };
   }
 

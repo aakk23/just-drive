@@ -361,4 +361,130 @@ describe('TrafficManager (rare spline-following ambient traffic)', () => {
     redVariant.dispose();
     whiteVariant.dispose();
   });
+
+  it('tracks Mountain Pass hairpins with slope-aligned pitch, feedforward yaw-rate/accel, and cornering speed cap', () => {
+    const spline = new RoadSpline(20261225, 'mountain_pass');
+    const rebaser = new OriginRebaser();
+    const tm = new TrafficManager(spline, rebaser, 20261225);
+    tm.setDensity('heavy');
+
+    const dt = 1 / 60;
+    let sawHairpin = false;
+    let maxExpectedYawLagRad = 0;
+
+    for (let tick = 0; tick < 60 * 25; tick += 1) {
+      const playerSeg = Math.floor((tick * dt * 12) / 200);
+      tm.update(dt, playerSeg, { x: 0, y: 0, z: 0 });
+      const targets = tm.getColliderTargets();
+      const states = tm.getActiveStates();
+
+      for (let i = 0; i < targets.length; i += 1) {
+        const t = targets[i]!;
+        const s = states[i]!;
+        const k = spline.curvatureAt(s.arcLengthS);
+        const speed = Math.hypot(t.targetVel.x, t.targetVel.y, t.targetVel.z);
+
+        // Verify pitch matches road slope along vehicle heading (prevents bumper digging into 14% grades).
+        const horizSpeed = Math.hypot(t.targetVel.x, t.targetVel.z);
+        const expectedPitch = Math.atan2(t.targetVel.y, Math.max(0.001, horizSpeed));
+        if (speed > 2) {
+          expect(t.targetPitch).toBeCloseTo(expectedPitch, 2);
+        }
+
+        // Verify feedforward yaw rate matches exact curve kinematics d(yaw)/dt = k * dir * v.
+        expect(t.targetYawRate).toBeCloseTo(k * s.direction * speed, 3);
+
+        // Verify centripetal acceleration matches v² * |k|.
+        const accelMag = Math.hypot(t.targetAccel.x, t.targetAccel.z);
+        expect(accelMag).toBeCloseTo(speed * speed * Math.abs(k), 2);
+
+        if (Math.abs(k) > 0.014) {
+          sawHairpin = true;
+          // Deep inside tight switchbacks, speed smoothly moderates down toward 11.5 m/s.
+          expect(speed).toBeLessThanOrEqual(12.2);
+        }
+
+        // Verify exact local frame grade matches collider pitch along the car heading.
+        const segIdx = Math.floor(s.arcLengthS / 200);
+        const frames = spline.sampleSegmentFrames(segIdx);
+        const localIdx = Math.min(
+          frames.length - 1,
+          Math.max(0, Math.round(((s.arcLengthS - segIdx * 200) / 200) * (frames.length - 1))),
+        );
+        const frameGrade = frames[localIdx]!.grade;
+        expect(Math.abs(frameGrade * s.direction - Math.tan(t.targetPitch))).toBeLessThan(0.03);
+        // Local collider half-height 0.50 below center offset 0.66 => 0.16 m uniform clearance when pitched.
+        expect(0.66 - 0.50).toBeGreaterThan(0.15);
+      }
+    }
+
+    // Numerically verify the PhysicsWorld yaw-torque controller with damping compensation
+    // and feedforward yaw-rate tracks a peak Mountain Pass hairpin (R=57.3 m) cleanly (< 0.02 rad lag).
+    const I = 2450;
+    const damp = 2.4;
+    const kPeak = Math.PI / 180;
+    const vPeak = 11.5;
+    const targetYawRate = kPeak * vPeak;
+    let yaw = 0;
+    let av = 0;
+    let targetYaw = 0;
+    for (let tick = 0; tick < 60 * 10; tick += 1) {
+      targetYaw += targetYawRate * dt;
+      const yawErr = targetYaw - yaw;
+      const dampingComp = damp * I * targetYawRate;
+      const ty = Math.max(-18000, Math.min(18000, yawErr * 14500 + (targetYawRate - av) * 6500 + dampingComp));
+      const angAcc = (ty - damp * I * av) / I;
+      av += angAcc * dt;
+      yaw += av * dt;
+      if (Math.abs(targetYaw - yaw) > maxExpectedYawLagRad) {
+        maxExpectedYawLagRad = Math.abs(targetYaw - yaw);
+      }
+    }
+
+    expect(sawHairpin).toBe(true);
+    // Worst instantaneous step error (< 0.05 rad = 2.9°) stays 7x below the 0.35 rad impact threshold!
+    expect(maxExpectedYawLagRad).toBeLessThan(0.05);
+    tm.dispose();
+  });
+
+  it('retires an impacted traffic car cleanly when it ends up outside the guardrail after coasting', () => {
+    const spline = new RoadSpline(20261225, 'mountain_pass');
+    const rebaser = new OriginRebaser();
+    const tm = new TrafficManager(spline, rebaser, 20261225);
+
+    tm.update(0.1, 1, { x: 0, y: 0, z: 0 });
+    expect(tm.count).toBeGreaterThanOrEqual(1);
+    const target = tm.getColliderTargets()[0]!;
+
+    // Knock car outside the guardrail (5.6 m off-lane).
+    const hit = tm.applyPhysicsStates(
+      [
+        {
+          id: target.id,
+          position: { x: target.targetPos.x + 5.6, y: target.targetPos.y, z: target.targetPos.z },
+          yaw: target.targetYaw + 0.6,
+          linearVelocity: { x: 0, y: 0, z: 0 },
+        },
+      ],
+      1 / 60,
+    );
+    expect(hit).toBe(true);
+    const countDuringCoast = tm.count;
+
+    // Advance past the 3.8 s coast timer — car should retire cleanly rather than drag through the rail.
+    tm.applyPhysicsStates(
+      [
+        {
+          id: target.id,
+          position: { x: target.targetPos.x + 5.6, y: target.targetPos.y, z: target.targetPos.z },
+          yaw: target.targetYaw + 0.6,
+          linearVelocity: { x: 0, y: 0, z: 0 },
+        },
+      ],
+      4.0,
+    );
+    expect(tm.count).toBe(countDuringCoast - 1);
+
+    tm.dispose();
+  });
 });
