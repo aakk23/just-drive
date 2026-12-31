@@ -21,6 +21,15 @@
 
 * {
   box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button,
+a,
+[role='button'],
+[role='tab'],
+[role='slider'] {
+  -webkit-tap-highlight-color: transparent;
 }
 
 html,
