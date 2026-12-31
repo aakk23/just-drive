@@ -24,6 +24,8 @@ export interface AudioTelemetryInput {
   boostActive?: boolean;
   boostCharge?: number;
   encounterAudioLevel?: number; // 0..1 continuous supernatural drone/wind bed
+  encounterPhase?: 'normal' | 'warning' | 'ominous_notice' | 'encounter' | 'blackout' | 'blackout_fade_in';
+  encounterStopped?: boolean;
 }
 
 export interface AudioSnapshot {

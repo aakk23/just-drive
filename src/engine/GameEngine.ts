@@ -741,6 +741,8 @@ export class GameEngine {
       boostActive: telemetry?.boostActive ?? false,
       boostCharge: telemetry?.boostCharge ?? 1,
       encounterAudioLevel: this.encounterAudioLevel,
+      encounterPhase: this.wrongWay.getPhase(),
+      encounterStopped: this.wrongWay.getPhase() === 'encounter' && (telemetry?.speedMs ?? 0) < 1.2,
     });
 
     if (isCockpit && this.sceneManager.vehicleVisuals.usesGlbInterior() && this.renderer.threeRenderer) {
@@ -850,6 +852,7 @@ export class GameEngine {
     this.sceneManager.setEncounterFogFactor(0);
     this.ghostFigure.hide();
     this.physicsWorld.clearTemporaryBarrier();
+    this.audio.resetGhostAudio();
     if (this.preEncounterCameraMode !== null) {
       const restoreMode = this.preEncounterCameraMode;
       this.preEncounterCameraMode = null;
@@ -889,6 +892,7 @@ export class GameEngine {
     this.sceneManager.setEncounterFogFactor(0);
     this.ghostFigure.hide();
     this.physicsWorld.clearTemporaryBarrier();
+    this.audio.resetGhostAudio();
     if (this.preEncounterCameraMode !== null) {
       const restoreMode = this.preEncounterCameraMode;
       this.preEncounterCameraMode = null;

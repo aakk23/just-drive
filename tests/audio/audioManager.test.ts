@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AudioManager } from '../../src/audio/AudioManager.ts';
+import { GhostAudioController } from '../../src/audio/GhostAudioController.ts';
 import { clampVolume } from '../../src/audio/types.ts';
 
 describe('AudioManager (SFX-only mode & fallback)', () => {
@@ -60,6 +61,48 @@ describe('AudioManager (SFX-only mode & fallback)', () => {
       ),
     ).not.toThrow();
     expect(() => audio.playUiClick()).not.toThrow();
+    expect(() => audio.resetGhostAudio()).not.toThrow();
     expect(() => audio.dispose()).not.toThrow();
+  });
+
+  it('GhostAudioController tracks full encounter lifecycle cleanly across repeated runs without leaking state', () => {
+    const ghost = new GhostAudioController();
+    const base = {
+      speedKmh: 90,
+      rpm: 3000,
+      gear: 4,
+      throttle: 0.5,
+      brake: 0,
+      rainfall: 0,
+      wetness: 0.2,
+      isCockpit: true,
+      wiperActive: false,
+      wiperPhaseRad: 0,
+    };
+
+    // Stage 1: 2.5 km subtle early warning bed
+    ghost.update({ ...base, encounterPhase: 'warning', encounterAudioLevel: 0.15 }, 1 / 60);
+    expect(ghost.getSnapshot().active).toBe(true);
+    expect(ghost.getSnapshot().appearedFired).toBe(false);
+    expect(ghost.getSnapshot().stoppedFired).toBe(false);
+
+    // Stage 2: 3 km ghost appearance (no active AudioContext -> safely tracks state without throwing)
+    ghost.update({ ...base, encounterPhase: 'encounter', encounterAudioLevel: 0.65, encounterStopped: false }, 1 / 60);
+    expect(ghost.getSnapshot().active).toBe(true);
+
+    // Stage 3: blackout reset clears state & active one-shots cleanly
+    ghost.update({ ...base, encounterPhase: 'blackout', encounterAudioLevel: 0, encounterStopped: true }, 1 / 60);
+    expect(ghost.getSnapshot().active).toBe(false);
+    expect(ghost.getSnapshot().appearedFired).toBe(false);
+    expect(ghost.getSnapshot().stoppedFired).toBe(false);
+    expect(ghost.getSnapshot().activeOneShotCount).toBe(0);
+
+    // Second encounter & dispose work cleanly
+    ghost.update({ ...base, encounterPhase: 'encounter', encounterAudioLevel: 1.0, encounterStopped: true }, 1 / 60);
+    expect(ghost.getSnapshot().active).toBe(true);
+    ghost.resetState(true);
+    expect(ghost.getSnapshot().active).toBe(false);
+    expect(ghost.getSnapshot().lastLevel).toBe(0);
+    expect(() => ghost.dispose()).not.toThrow();
   });
 });
