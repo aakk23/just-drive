@@ -60,6 +60,8 @@ interface GameUiState {
   rendererStatus: RendererStatus;
   statusMessage: string | null;
   contextRecoveryTimedOut: boolean;
+  loadingProgress: number;
+  assetsReady: boolean;
   diagnosticsOpen: boolean;
   statsOpen: boolean;
   statsTab: HubTabId;
@@ -91,6 +93,7 @@ interface GameUiState {
   blackoutOpacity: number;
   setRendererState: (status: RendererStatus, message: string | null) => void;
   setContextRecoveryTimedOut: (timedOut: boolean) => void;
+  setLoadingProgress: (progress: number, ready: boolean) => void;
   toggleDiagnostics: () => void;
   toggleStatsMenu: () => void;
   setStatsOpen: (open: boolean) => void;
@@ -133,6 +136,8 @@ export const useGameStore = create<GameUiState>((set) => ({
   rendererStatus: 'pending',
   statusMessage: null,
   contextRecoveryTimedOut: false,
+  loadingProgress: 15,
+  assetsReady: false,
   diagnosticsOpen: false, // Closed by default so the cockpit highway view stays minimal & cinematic
   statsOpen: false,
   statsTab: 'overview',
@@ -175,6 +180,17 @@ export const useGameStore = create<GameUiState>((set) => ({
       };
     }),
   setContextRecoveryTimedOut: (contextRecoveryTimedOut) => set({ contextRecoveryTimedOut }),
+  setLoadingProgress: (loadingProgress, assetsReady) =>
+    set((state) => {
+      const clamped = Math.max(state.loadingProgress, Math.min(100, Math.round(loadingProgress)));
+      if (state.loadingProgress === clamped && state.assetsReady === assetsReady) {
+        return state;
+      }
+      return {
+        loadingProgress: assetsReady ? 100 : clamped,
+        assetsReady: state.assetsReady || assetsReady,
+      };
+    }),
   toggleDiagnostics: () => set((state) => ({ diagnosticsOpen: !state.diagnosticsOpen })),
   toggleStatsMenu: () => set((state) => ({ statsOpen: !state.statsOpen })),
   setStatsOpen: (statsOpen) => set({ statsOpen }),

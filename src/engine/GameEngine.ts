@@ -29,6 +29,7 @@ import { SceneManager } from './SceneManager.ts';
 export interface EngineUiCallbacks {
   onRendererStatusChange: (status: RendererStatus, message: string | null) => void;
   onContextRecoveryTimeout: () => void;
+  onLoadingProgress?: (progress: number, ready: boolean) => void;
   onStartedChange: (started: boolean) => void;
   onDriveStarted: () => void;
   onDistanceProgress: (prevRunMeters: number, nextRunMeters: number) => void;
@@ -47,6 +48,7 @@ export interface EngineUiCallbacks {
 }
 
 const CONTEXT_RECOVERY_TIMEOUT_MS = 6000;
+const ASSET_LOADING_FALLBACK_MS = 15000;
 
 export class GameEngine {
   readonly diagnostics = new DiagnosticsCollector();
@@ -70,6 +72,7 @@ export class GameEngine {
   private readonly gameLoop: GameLoop;
   private readonly uiCallbacks: EngineUiCallbacks;
   private recoveryTimerId: number | null = null;
+  private loadingFallbackTimerId: number | null = null;
   private started = false;
   private userPaused = false;
   private prevSpeedMs = 0;
@@ -123,14 +126,54 @@ export class GameEngine {
   }
 
   init(): void {
-    void this.initPhysics();
+    this.uiCallbacks.onLoadingProgress?.(18, false);
+    let physicsDone = false;
+    let vehicleDone = false;
+    let readySignaled = false;
+
+    const emitProgress = () => {
+      if (this.disposed || readySignaled) return;
+      const pct = 18 + (physicsDone ? 32 : 0) + (vehicleDone ? 40 : 0);
+      this.uiCallbacks.onLoadingProgress?.(pct, false);
+    };
+
+    const finalizeLoading = () => {
+      if (this.disposed || readySignaled) return;
+      readySignaled = true;
+      if (this.loadingFallbackTimerId !== null) {
+        window.clearTimeout(this.loadingFallbackTimerId);
+        this.loadingFallbackTimerId = null;
+      }
+      this.uiCallbacks.onLoadingProgress?.(96, false);
+      // Wait two animation frames so the real hero Porsche + world paint cleanly before fade-out.
+      window.requestAnimationFrame(() => {
+        if (this.disposed) return;
+        window.requestAnimationFrame(() => {
+          if (!this.disposed) {
+            this.uiCallbacks.onLoadingProgress?.(100, true);
+          }
+        });
+      });
+    };
+
+    this.loadingFallbackTimerId = window.setTimeout(() => {
+      finalizeLoading();
+    }, ASSET_LOADING_FALLBACK_MS);
+
+    const physicsPromise = this.initPhysics().finally(() => {
+      physicsDone = true;
+      emitProgress();
+    });
 
     const rendererOk = this.renderer.init();
     this.sceneManager.vehicleVisuals.setBodyColor(this.playerCarColor);
+    let vehiclePromise: Promise<void> = Promise.resolve();
+
     if (rendererOk && this.renderer.threeRenderer) {
       this.applyGraphicsPreset(this.graphicsPreset, false);
       this.sceneManager.attachRenderer(this.renderer.threeRenderer);
-      void this.sceneManager.vehicleVisuals.tryLoadGlbSedan().then((loaded) => {
+      this.uiCallbacks.onLoadingProgress?.(28, false);
+      vehiclePromise = this.sceneManager.vehicleVisuals.tryLoadGlbSedan().then((loaded) => {
         if (!this.disposed && loaded) {
           this.sceneManager.vehicleVisuals.setCameraMode(this.cameraManager.getMode());
         }
@@ -149,6 +192,18 @@ export class GameEngine {
             window.setTimeout(startTraffic, 600);
           }
         }
+      }).finally(() => {
+        vehicleDone = true;
+        emitProgress();
+      });
+    } else {
+      vehicleDone = true;
+      finalizeLoading();
+    }
+
+    if (rendererOk) {
+      void Promise.all([physicsPromise, vehiclePromise]).then(() => {
+        finalizeLoading();
       });
     }
     this.cameraManager.updateAspect(this.renderer.getAspect());
@@ -1124,6 +1179,10 @@ export class GameEngine {
     this.flushDistanceRecord();
     this.disposed = true;
     this.clearRecoveryTimer();
+    if (this.loadingFallbackTimerId !== null) {
+      window.clearTimeout(this.loadingFallbackTimerId);
+      this.loadingFallbackTimerId = null;
+    }
     this.inputManager.detach();
     window.removeEventListener('pointerdown', this.handleFirstUserGesture);
     window.removeEventListener('keydown', this.handleGlobalAudioKey);

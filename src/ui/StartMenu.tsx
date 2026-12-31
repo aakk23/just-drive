@@ -31,6 +31,7 @@ interface StartMenuProps {
  */
 export function StartMenu({ engineRef }: StartMenuProps) {
   const started = useGameStore((s) => s.started);
+  const assetsReady = useGameStore((s) => s.assetsReady);
   const rendererStatus = useGameStore((s) => s.rendererStatus);
   const cameraMode = useGameStore((s) => s.cameraMode);
   const weatherMode = useGameStore((s) => s.weatherMode);
@@ -75,6 +76,7 @@ export function StartMenu({ engineRef }: StartMenuProps) {
 
   if (
     started ||
+    !assetsReady ||
     rendererStatus === 'unavailable' ||
     rendererStatus === 'error' ||
     rendererStatus === 'context_lost'

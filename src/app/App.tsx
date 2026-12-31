@@ -12,6 +12,7 @@ import { useAndroidUpdaterStore } from '../updater/apkUpdateService.ts';
 import { AchievementToast } from '../ui/AchievementToast.tsx';
 import { ContextFallback } from '../ui/ContextFallback.tsx';
 import { HUD } from '../ui/HUD.tsx';
+import { LoadingScreen } from '../ui/LoadingScreen.tsx';
 import { OrientationOverlay } from '../ui/OrientationOverlay.tsx';
 import { StartMenu } from '../ui/StartMenu.tsx';
 import { TouchControls } from '../ui/TouchControls.tsx';
@@ -201,6 +202,7 @@ export function App() {
     const {
       setRendererState,
       setContextRecoveryTimedOut,
+      setLoadingProgress,
       setStarted,
       incrementDriveCount,
       recordDistanceProgress,
@@ -221,6 +223,7 @@ export function App() {
     const engine = new GameEngine(canvas, {
       onRendererStatusChange: (status, message) => setRendererState(status, message),
       onContextRecoveryTimeout: () => setContextRecoveryTimedOut(true),
+      onLoadingProgress: (progress, ready) => setLoadingProgress(progress, ready),
       onStartedChange: (started) => setStarted(started),
       onDriveStarted: () => incrementDriveCount(),
       onDistanceProgress: (prevMeters, nextMeters) => recordDistanceProgress(prevMeters, nextMeters),
@@ -255,6 +258,7 @@ export function App() {
         <TouchControls engineRef={engineRef} />
         <OrientationOverlay />
         <ContextFallback />
+        <LoadingScreen />
         <LazyOverlays engineRef={engineRef} />
         <NativeLifecycleBridge engineRef={engineRef} />
         {isNativeAndroid() && (
