@@ -171,12 +171,36 @@ describe('WrongWaySystem (road-relative detection & easter egg)', () => {
     expect(fallback.lockControls).toBe(true);
   });
 
-  it('holds encounter for 10 seconds, fades out ghost, triggers full reset, and suppresses records', () => {
+  it('ramps fog subtly from 2.5 km to 3 km, triggers cockpit transition, fades in/out cleanly, and resets', () => {
     const spline = new RoadSpline(DEFAULT_WORLD_SEED, 'forest');
     const frame = spline.sampleSegmentFrames(0)[10]!;
     const sys = new WrongWaySystem();
 
-    sys.forceAdvanceMeters(3000);
+    // Below 2.5 km: zero supernatural fog.
+    sys.forceAdvanceMeters(2400);
+    const beforeFog = sys.update({
+      dt: 1 / 60,
+      velocity: { x: 0, y: 0, z: 20 },
+      roadFrame: frame,
+      isReversing: false,
+      straightAheadOk: true,
+    });
+    expect(beforeFog.encounterFogFactor).toBe(0);
+
+    // At 2.75 km: subtle supernatural fog building gently.
+    sys.forceAdvanceMeters(350);
+    const midFog = sys.update({
+      dt: 1 / 60,
+      velocity: { x: 0, y: 0, z: 20 },
+      roadFrame: frame,
+      isReversing: false,
+      straightAheadOk: true,
+    });
+    expect(midFog.encounterFogFactor).toBeGreaterThan(0.05);
+    expect(midFog.encounterFogFactor).toBeLessThan(0.30);
+
+    // Trigger at 3 km -> emits cockpit transition & starts fog ramp + ghost fade-in.
+    sys.forceAdvanceMeters(260);
     const trig = sys.update({
       dt: 1 / 60,
       velocity: { x: 0, y: 0, z: 25 },
@@ -185,11 +209,22 @@ describe('WrongWaySystem (road-relative detection & easter egg)', () => {
       straightAheadOk: true,
     });
     expect(trig.triggerEncounter).toBe(true);
+    expect(trig.triggerCockpitTransition).toBe(true);
     expect(trig.lockControls).toBe(true);
     expect(trig.suppressDistanceRecords).toBe(true);
+    expect(trig.ghostOpacity).toBe(0);
+
+    // After 2.0 s: fog reached 1.0 & ghost fully materialized.
+    const revealed = step(sys, 2.0, {
+      velocity: { x: 0, y: 0, z: 0 },
+      roadFrame: frame,
+    });
+    expect(revealed.last.encounterFogFactor).toBeCloseTo(1, 3);
+    expect(revealed.last.ghostOpacity).toBeCloseTo(1, 3);
+    expect(revealed.last.encounterAudioLevel).toBeCloseTo(1, 3);
 
     // At t = 9.0 s: still locked & visible.
-    const midHold = step(sys, 9.0, {
+    const midHold = step(sys, 7.0, {
       velocity: { x: 0, y: 0, z: 0 },
       roadFrame: frame,
     });
@@ -197,17 +232,19 @@ describe('WrongWaySystem (road-relative detection & easter egg)', () => {
     expect(midHold.last.ghostOpacity).toBe(1);
     expect(midHold.sawReset).toBe(false);
 
-    // At t = 10.3 s: entered fade-out phase.
-    const fading = step(sys, 1.3, {
+    // At t = 10.6 s: fading out ghost, fog & audio smoothly together.
+    const fading = step(sys, 1.6, {
       velocity: { x: 0, y: 0, z: 0 },
       roadFrame: frame,
     });
     expect(fading.last.phase).toBe('fading_out');
     expect(fading.last.ghostOpacity).toBeLessThan(1);
     expect(fading.last.ghostOpacity).toBeGreaterThan(0);
+    expect(fading.last.encounterFogFactor).toBeLessThan(1);
+    expect(fading.last.encounterAudioLevel).toBeLessThan(1);
 
     // Remaining fade completes and emits needsFullReset.
-    const done = step(sys, 1.2, {
+    const done = step(sys, 1.6, {
       velocity: { x: 0, y: 0, z: 0 },
       roadFrame: frame,
     });
@@ -218,5 +255,6 @@ describe('WrongWaySystem (road-relative detection & easter egg)', () => {
     expect(sys.getPhase()).toBe('normal');
     expect(sys.getWrongWayMeters()).toBe(0);
     expect(sys.isEncounterActive()).toBe(false);
+    expect(sys.getPreEncounterFogFactor()).toBe(0);
   });
 });

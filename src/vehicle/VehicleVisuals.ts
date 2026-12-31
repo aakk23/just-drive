@@ -40,6 +40,7 @@ export class VehicleVisuals {
   private readonly headlightLensMeshes: THREE.Mesh[] = [];
   private readonly headlightCones: THREE.Mesh[] = [];
   private readonly headlightBeamMats: THREE.MeshBasicMaterial[] = [];
+  private fogScatterFactor = 0;
   private readonly tailLightMat: THREE.MeshStandardMaterial;
   private readonly tailGlowMat: THREE.MeshBasicMaterial;
   private readonly tailReflectionMesh: THREE.Mesh;
@@ -494,6 +495,32 @@ export class VehicleVisuals {
       this.headlightCones.push(streak);
     }
 
+    // Subtle twin headlight fog-scatter cones visible only in dense supernatural/encounter fog.
+    const scatterMat = this.trackMat(
+      new THREE.MeshBasicMaterial({
+        map: beamTex,
+        color: '#c9dcf5',
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        fog: false,
+      }),
+    );
+    this.headlightBeamMats.push(scatterMat);
+    const scatterGeo = this.trackGeo(new THREE.ConeGeometry(3.2, 22, 14, 1, true));
+    scatterGeo.translate(0, -11, 0);
+    scatterGeo.rotateX(Math.PI / 2);
+    for (const side of [-1, 1] as const) {
+      const cone = new THREE.Mesh(scatterGeo, scatterMat);
+      cone.position.set(side * 0.62, 0.42, -2.35);
+      cone.rotation.x = -0.04;
+      cone.visible = false;
+      this.root.add(cone);
+      this.headlightCones.push(cone);
+    }
+
     this.drawDashboard(0, 1, 800, true, false, false);
     this.root.add(this.proceduralExteriorGroup);
   }
@@ -515,6 +542,33 @@ export class VehicleVisuals {
     }
     if (this.headlightBeamMats[1]) {
       this.headlightBeamMats[1].opacity = 0.04 + this.roadWetness * 0.34;
+    }
+    this.updateFogScatterVisuals();
+  }
+
+  setFogScatter(factor: number): void {
+    this.fogScatterFactor = Math.max(0, Math.min(1, factor));
+    this.updateFogScatterVisuals();
+  }
+
+  private updateFogScatterVisuals(): void {
+    const scatterMat = this.headlightBeamMats[2];
+    if (!scatterMat) {
+      return;
+    }
+    const active = this.headlightsOn && this.fogScatterFactor > 0.01;
+    scatterMat.opacity = active ? this.fogScatterFactor * 0.14 : 0;
+    const leftCone = this.headlightCones[3];
+    const rightCone = this.headlightCones[4];
+    if (leftCone) leftCone.visible = active;
+    if (rightCone) rightCone.visible = active;
+    if (this.headlightBeamMats[0] && this.headlightsOn) {
+      this.headlightBeamMats[0].opacity = 0.20 + this.roadWetness * 0.24 + this.fogScatterFactor * 0.20;
+    }
+    if (this.headlightsOn) {
+      const boosted = 76 + this.roadWetness * 22 + this.fogScatterFactor * 52;
+      this.headlightLeft.intensity = boosted;
+      this.headlightRight.intensity = boosted;
     }
   }
 

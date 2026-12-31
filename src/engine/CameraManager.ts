@@ -27,6 +27,12 @@ export class CameraManager {
   private chaseY = 0;
   private chaseInitialized = false;
   private currentFov = 72;
+  private transitionActive = false;
+  private transitionElapsed = 0;
+  private transitionDuration = 0.95;
+  private readonly transStartPos = new THREE.Vector3();
+  private readonly transStartQuat = new THREE.Quaternion();
+  private readonly transTargetQuat = new THREE.Quaternion();
   private readonly tmpWorldPos = new THREE.Vector3();
   private readonly tmpWorldQuat = new THREE.Quaternion();
   private readonly tmpOffset = new THREE.Vector3();
@@ -72,9 +78,42 @@ export class CameraManager {
     this.swayY = 0;
     this.lookYaw = 0;
     this.chaseInitialized = false;
+    this.transitionActive = false;
+    this.transitionElapsed = 0;
     this.currentFov = 72;
     this.camera.fov = 72;
     this.camera.updateProjectionMatrix();
+  }
+
+  /** Smoothly flies from the current chase world pose into the cockpit anchor while moving. */
+  startEncounterCockpitTransition(durationSec = 0.95): void {
+    if (!this.chaseInitialized) {
+      this.mode = 'cockpit';
+      this.transitionActive = false;
+      return;
+    }
+    this.transStartPos.copy(this.camera.position);
+    this.transStartQuat.copy(this.camera.quaternion);
+    this.transitionDuration = Math.max(0.25, durationSec);
+    this.transitionElapsed = 0;
+    this.transitionActive = true;
+    this.mode = 'cockpit';
+  }
+
+  isTransitioning(): boolean {
+    return this.transitionActive;
+  }
+
+  getTransitionProgress(): number {
+    if (!this.transitionActive) {
+      return 1;
+    }
+    return Math.min(1, this.transitionElapsed / Math.max(0.01, this.transitionDuration));
+  }
+
+  cancelEncounterTransition(): void {
+    this.transitionActive = false;
+    this.transitionElapsed = 0;
   }
 
   shiftBy(delta: { x: number; y: number; z: number }): void {
@@ -82,6 +121,11 @@ export class CameraManager {
     this.camera.position.x += delta.x;
     this.camera.position.y += delta.y;
     this.camera.position.z += delta.z;
+    if (this.transitionActive) {
+      this.transStartPos.x += delta.x;
+      this.transStartPos.y += delta.y;
+      this.transStartPos.z += delta.z;
+    }
   }
 
   update(
@@ -117,11 +161,30 @@ export class CameraManager {
       cockpitAnchor.getWorldQuaternion(this.tmpWorldQuat);
 
       this.tmpOffset.set(this.swayX, this.swayY, 0).applyQuaternion(this.tmpWorldQuat);
-      this.camera.position.copy(this.tmpWorldPos).add(this.tmpOffset);
+      const targetPos = this.tmpWorldPos.add(this.tmpOffset);
 
-      this.camera.quaternion.copy(this.tmpWorldQuat);
-      this.camera.rotateY(this.lookYaw);
-      this.camera.rotateX(-0.056);
+      if (this.transitionActive) {
+        this.transitionElapsed = Math.min(this.transitionDuration, this.transitionElapsed + clampedDt);
+        const rawT = this.transitionElapsed / this.transitionDuration;
+        // Smooth cubic ease-in-out glide into driver seat
+        const eased = rawT < 0.5 ? 4 * rawT * rawT * rawT : 1 - Math.pow(-2 * rawT + 2, 3) / 2;
+
+        this.transTargetQuat.copy(this.tmpWorldQuat);
+        const pitchQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.056);
+        this.transTargetQuat.multiply(pitchQ);
+
+        this.camera.position.lerpVectors(this.transStartPos, targetPos, eased);
+        this.camera.quaternion.slerpQuaternions(this.transStartQuat, this.transTargetQuat, eased);
+
+        if (rawT >= 1) {
+          this.transitionActive = false;
+        }
+      } else {
+        this.camera.position.copy(targetPos);
+        this.camera.quaternion.copy(this.tmpWorldQuat);
+        this.camera.rotateY(this.lookYaw);
+        this.camera.rotateX(-0.056);
+      }
     } else {
       vehicleRoot.getWorldPosition(this.tmpWorldPos);
       vehicleRoot.getWorldQuaternion(this.tmpWorldQuat);

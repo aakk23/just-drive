@@ -55,7 +55,11 @@ export class SceneManager {
 
   private readonly nightSky: NightSky;
   private readonly cityValley: CityValley;
+  private readonly hemi: THREE.HemisphereLight;
   private readonly moonKey: THREE.DirectionalLight;
+  private readonly normalFogColor = new THREE.Color('#0d1729');
+  private readonly encounterFogColor = new THREE.Color('#192330');
+  private encounterFogFactor = 0;
   private readonly mirrorRT: THREE.WebGLRenderTarget;
   private readonly mirrorCamera: THREE.PerspectiveCamera;
   private readonly mirrorCamPos = new THREE.Vector3();
@@ -77,8 +81,8 @@ export class SceneManager {
 
     // Gentle cool sky fill inside shadowed areas + soft diffused moonlight key light casting
     // feathery diagonal pine silhouettes across the highway asphalt.
-    const hemi = new THREE.HemisphereLight('#7a9fd4', '#0b111c', 0.96);
-    this.scene.add(hemi);
+    this.hemi = new THREE.HemisphereLight('#7a9fd4', '#0b111c', 0.96);
+    this.scene.add(this.hemi);
 
     const isMobileViewport = typeof window !== 'undefined' && window.innerWidth <= 900;
     this.moonKey = new THREE.DirectionalLight('#c8dcff', 0.62);
@@ -273,11 +277,21 @@ export class SceneManager {
     }
   }
 
+  setEncounterFogFactor(factor: number): void {
+    this.encounterFogFactor = Math.max(0, Math.min(1, factor));
+  }
+
   applyWeather(weather: WeatherState, dt: number, telemetry: VehicleTelemetry | null, isCockpit: boolean): void {
+    const ef = this.encounterFogFactor;
     if (this.scene.fog instanceof THREE.FogExp2) {
       // Mountain Pass uses clearer crisp high-altitude air so the distant glowing city shines vividly!
-      this.scene.fog.density =
+      const baseDensity =
         this.scenery === 'mountain_pass' ? weather.fogDensity * 0.34 : weather.fogDensity;
+      this.scene.fog.density = baseDensity + (0.056 - baseDensity) * ef;
+      this.scene.fog.color.copy(this.normalFogColor).lerp(this.encounterFogColor, ef);
+      if (this.scene.background instanceof THREE.Color) {
+        this.scene.background.set('#060c18').lerp(this.encounterFogColor, ef * 0.72);
+      }
     }
 
     // Smooth wet-road PBR reaction: darker damp albedo, glossier tire-track sheen, stronger moonlight/headlight bounce
@@ -295,15 +309,18 @@ export class SceneManager {
     const normScale = 0.72 - w * 0.30; // tactile fine grain dry -> softer under rain water film
     asphaltMat.normalScale.set(normScale, normScale);
     this.vehicleVisuals.setWetness(w);
+    this.vehicleVisuals.setFogScatter(ef);
     this.forestAssets.update(dt);
 
-    // Dim moon, halo, stars, and moonlit shadow contrast gently under overcast storm clouds.
+    // Dim moon, halo, stars, and moonlit shadow contrast gently under overcast storm clouds
+    // and more deeply under supernatural encounter fog so headlights dominate the ghost reveal.
     const moonVis = Math.max(0.18, 1 - weather.cloudCoverage * 0.72);
-    this.moonKey.intensity = 0.62 * (0.45 + 0.55 * moonVis);
-    this.nightSky.update(dt, weather.cloudCoverage, moonVis, this.pixelRatio);
+    this.moonKey.intensity = 0.62 * (0.45 + 0.55 * moonVis) * (1 - ef * 0.78);
+    this.hemi.intensity = 0.96 * (1 - ef * 0.56);
+    this.nightSky.update(dt, weather.cloudCoverage, moonVis, this.pixelRatio, ef * 0.92);
     const mistMat = this.mistRing.material;
     if (mistMat instanceof THREE.MeshBasicMaterial) {
-      mistMat.opacity = 0.34 + Math.min(0.42, weather.fogDensity * 30);
+      mistMat.opacity = Math.min(0.86, 0.34 + Math.min(0.42, weather.fogDensity * 30) + ef * 0.36);
     }
 
     const pos = this.vehicleVisuals.root.position;
@@ -320,7 +337,7 @@ export class SceneManager {
             y: pos.y - off.y,
             z: pos.z - off.z,
           };
-      this.cityValley.update(pos, logicalPos, dt);
+      this.cityValley.update(pos, logicalPos, dt, ef);
     }
     const heading = telemetry?.headingRad ?? 0;
     const speedMs = telemetry?.forwardSpeedMs ?? 0;

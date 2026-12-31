@@ -442,7 +442,7 @@ export class CityValley {
    * Locks every city tile & building in invariant logical world space anchored at
    * CITY_GRID_ORIGIN_X (-120 m). Lane changes never toggle tile identities or building heights!
    */
-  update(localPos: Vec3, logicalPos: Vec3, dt: number): void {
+  update(localPos: Vec3, logicalPos: Vec3, dt: number, fogSuppress = 0): void {
     if (!this.group.visible) {
       return;
     }
@@ -482,8 +482,13 @@ export class CityValley {
       0,
     );
 
-    const pulse = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(this.elapsedS * 2.4));
+    const fogVis = Math.max(0, Math.min(1, 1 - fogSuppress));
+    const pulse = (0.45 + 0.55 * (0.5 + 0.5 * Math.sin(this.elapsedS * 2.4))) * fogVis;
     this.beaconMat.color.setRGB(1.0 * pulse, 0.22 * pulse, 0.20 * pulse);
+    const glowMat = this.glowArc.material;
+    if (glowMat instanceof THREE.MeshBasicMaterial) {
+      glowMat.opacity = fogVis;
+    }
   }
 
   dispose(): void {

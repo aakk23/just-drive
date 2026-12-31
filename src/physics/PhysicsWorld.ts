@@ -314,7 +314,8 @@ export class PhysicsWorld implements VehiclePhysicsAdapter, WorldColliderBridge 
     }
     const lv = this.chassisBody.linvel();
     const av = this.chassisBody.angvel();
-    const factor = Math.exp(-3.2 * Math.max(0.001, dt));
+    // Gentle cinematic glide through the fog so camera completes chase->cockpit before stopping.
+    const factor = Math.exp(-1.55 * Math.max(0.001, dt));
     const vx = Math.abs(lv.x) < 0.08 ? 0 : lv.x * factor;
     const vz = Math.abs(lv.z) < 0.08 ? 0 : lv.z * factor;
     this.chassisBody.setLinvel({ x: vx, y: lv.y, z: vz }, true);

@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 
 interface E2EHook {
   advanceWrongWayMeters(meters: number): void;
+  advanceEncounterSec(seconds: number): void;
   faceWrongWay(): void;
   getWrongWayState(): {
     phase: string;
@@ -9,6 +10,7 @@ interface E2EHook {
     encounterActive: boolean;
     usedFallback: boolean;
     validRunMeters: number;
+    cameraMode: 'cockpit' | 'chase';
   };
 }
 
@@ -60,9 +62,18 @@ test.describe('Wrong-way detection & sinister easter egg (e2e mode)', () => {
     const stateAt2km = await page.evaluate(() => window.__endlessNightDriveE2E!.getWrongWayState());
     expect(stateAt2km.validRunMeters).toBe(0);
 
-    // 2. Turn car wrong-way (facing +Z straight runway) and fast-forward past 3 km -> ghost appears ahead!
+    // 2. Turn car wrong-way (facing +Z straight runway), build forward roll, and trigger 3 km!
     await page.evaluate(() => {
       window.__endlessNightDriveE2E!.faceWrongWay();
+    });
+    const beforeEnc = await page.evaluate(() => window.__endlessNightDriveE2E!.getWrongWayState());
+    expect(beforeEnc.cameraMode).toBe('chase');
+
+    await page.keyboard.down('KeyW');
+    await page.waitForTimeout(1600);
+    await page.keyboard.up('KeyW');
+
+    await page.evaluate(() => {
       window.__endlessNightDriveE2E!.advanceWrongWayMeters(1050);
     });
     await page.waitForFunction(
@@ -71,10 +82,19 @@ test.describe('Wrong-way detection & sinister easter egg (e2e mode)', () => {
       { timeout: 10_000 },
     );
 
-    // Capture a verification screenshot of the ghostly figure in the headlights.
-    await page.waitForTimeout(800);
+    // Wait for smooth chase->cockpit transition + dense fog + ghost reveal to complete.
+    await page.waitForFunction(
+      () => window.__endlessNightDriveE2E?.getWrongWayState().cameraMode === 'cockpit',
+      null,
+      { timeout: 10_000 },
+    );
+    // Advance 2.2 s into encounter hold so fog hits 100% and ghost is fully materialized in headlights.
+    await page.evaluate(() => {
+      window.__endlessNightDriveE2E!.advanceEncounterSec(2.2);
+    });
+    await page.waitForTimeout(2600);
     await page.screenshot({
-      path: '/Users/aakk/.gemini/antigravity/brain/46d7bf0d-ef79-40f3-ae6f-7d83a1efb233/wrong-way-ghost-e2e.png',
+      path: '/Users/aakk/.gemini/antigravity/brain/46d7bf0d-ef79-40f3-ae6f-7d83a1efb233/wrong-way-ghost-cockpit-v2.png',
       timeout: 30_000,
     });
 
@@ -86,17 +106,20 @@ test.describe('Wrong-way detection & sinister easter egg (e2e mode)', () => {
     const speedVal = Number(speedText.match(/^\s*(\d+)/)?.[1] ?? '0');
     expect(speedVal).toBeLessThanOrEqual(2);
 
-    // 3. Wait for the 10-second hold + 1.2-second fade-out -> automatic clean reset to start.
-    // Headless SwiftShader runs slower than real-time (83.3 ms step clamp per frame), so allow headroom.
+    // 3. Advance deterministically past the 10-second hold + 1.8-second fade-out -> automatic reset to start & chase restore.
+    await page.evaluate(() => {
+      window.__endlessNightDriveE2E!.advanceEncounterSec(10.0);
+    });
     await page.waitForFunction(
       () => window.__endlessNightDriveE2E?.getWrongWayState().phase === 'normal',
       null,
-      { timeout: 120_000 },
+      { timeout: 30_000 },
     );
     await expect(page.getByTestId('hud-wrong-way')).toBeHidden({ timeout: 5_000 });
     const postReset = await page.evaluate(() => window.__endlessNightDriveE2E!.getWrongWayState());
     expect(postReset.meters).toBe(0);
     expect(postReset.validRunMeters).toBe(0);
+    expect(postReset.cameraMode).toBe('chase');
 
     expect(consoleErrors).toEqual([]);
     expect(pageErrors).toEqual([]);

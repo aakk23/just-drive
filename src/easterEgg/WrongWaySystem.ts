@@ -20,6 +20,8 @@ export interface WrongWayConfig {
   ominousDistanceM: number;
   /** Duration (s) the ominous notification stays visible before auto-fading. */
   ominousNoticeDurationSec: number;
+  /** Distance threshold (m) where subtle cold supernatural fog begins building. */
+  fogStartDistanceM: number;
   /** Distance threshold (m) at which the system looks for a straight stretch to trigger the ghost. */
   encounterDistanceM: number;
   /** Maximum |κ| (1/m) considered "straight" for the encounter stretch. */
@@ -28,9 +30,13 @@ export interface WrongWayConfig {
   straightLookaheadM: number;
   /** Controlled fallback: trigger anyway if still no straight stretch within this extra distance (m). */
   maxStraightWaitM: number;
+  /** Seconds to ramp fog from pre-encounter mist (0.30) up to full dense supernatural fog (1.0). */
+  encounterFogRampSec: number;
+  /** Seconds for the ghost silhouette to materialize smoothly out of the headlights. */
+  ghostFadeInSec: number;
   /** Seconds the ghostly figure holds the car immobilized before beginning fade-out. */
   encounterHoldSec: number;
-  /** Seconds for the ghost to fade out before resetting the vehicle to start. */
+  /** Seconds for the ghost, fog, and drone to fade out before resetting the vehicle to start. */
   fadeOutSec: number;
   /** Distance (m) ahead of the player (along travel direction) to place the ghost. */
   ghostSpawnAheadM: number;
@@ -45,17 +51,27 @@ export const DEFAULT_WRONG_WAY_CONFIG: WrongWayConfig = {
   minCorrectSpeedMs: 2.0,
   ominousDistanceM: 2000,
   ominousNoticeDurationSec: 6.5,
+  fogStartDistanceM: 2500,
   encounterDistanceM: 3000,
   straightCurvatureMax: 0.003,
   straightLookaheadM: 45,
   maxStraightWaitM: 400,
+  encounterFogRampSec: 1.8,
+  ghostFadeInSec: 1.1,
   encounterHoldSec: 10.0,
-  fadeOutSec: 1.2,
-  ghostSpawnAheadM: 20,
+  fadeOutSec: 1.8,
+  ghostSpawnAheadM: 21,
   barrierBufferBeforeGhostM: 3.5,
 };
 
 export const SINISTER_MESSAGE = 'Something sinister has noticed you. Please turn around.';
+
+const PRE_ENCOUNTER_FOG_MAX = 0.30;
+
+function smoothstep01(t: number): number {
+  const c = Math.max(0, Math.min(1, t));
+  return c * c * (3 - 2 * c);
+}
 
 export interface WrongWayUpdateInput {
   dt: number;
@@ -83,8 +99,14 @@ export interface WrongWayUpdateResult {
   triggerOminousCue: boolean;
   /** Emitted on the exact frame the ghost + invisible barrier should spawn. */
   triggerEncounter: boolean;
+  /** Emitted on the exact frame the camera should smoothly transition to cockpit view. */
+  triggerCockpitTransition: boolean;
   /** Ghost visibility opacity in [0, 1]. */
   ghostOpacity: number;
+  /** Transient supernatural fog intensity in [0, 1] (0 = normal weather fog untouched). */
+  encounterFogFactor: number;
+  /** Continuous eerie drone/wind bed intensity in [0, 1]. */
+  encounterAudioLevel: number;
   /** Emitted on the exact frame after fade-out when the game should reset cleanly to start. */
   needsFullReset: boolean;
   /** True if the encounter used the max-wait fallback instead of a straight stretch. */
@@ -112,6 +134,7 @@ export class WrongWaySystem {
   private usedStraightFallback = false;
   private lastDotVelTangent = 0;
   private isCurrentlyWrongDirection = false;
+  private fogStartFactor = PRE_ENCOUNTER_FOG_MAX;
 
   constructor(config: Partial<WrongWayConfig> = {}) {
     this.config = { ...DEFAULT_WRONG_WAY_CONFIG, ...config };
@@ -135,6 +158,15 @@ export class WrongWaySystem {
 
   getUsedStraightFallback(): boolean {
     return this.usedStraightFallback;
+  }
+
+  getPreEncounterFogFactor(): number {
+    if (this.wrongWayMeters <= this.config.fogStartDistanceM) {
+      return 0;
+    }
+    const span = Math.max(1, this.config.encounterDistanceM - this.config.fogStartDistanceM);
+    const t = Math.min(1, (this.wrongWayMeters - this.config.fogStartDistanceM) / span);
+    return smoothstep01(t) * PRE_ENCOUNTER_FOG_MAX;
   }
 
   /**
@@ -171,6 +203,26 @@ export class WrongWaySystem {
     }
   }
 
+  /**
+   * Dev/E2E-only helper to advance encounter timer deterministically under slow software WebGL2.
+   * Only wired by GameEngine behind `import.meta.env.DEV || import.meta.env.MODE === 'e2e'`.
+   */
+  forceAdvanceEncounterSec(seconds: number): void {
+    if (!Number.isFinite(seconds) || seconds <= 0 || !this.isEncounterActive()) {
+      return;
+    }
+    if (this.phase === 'encounter') {
+      this.encounterTimerSec += seconds;
+      if (this.encounterTimerSec >= this.config.encounterHoldSec) {
+        const overflow = this.encounterTimerSec - this.config.encounterHoldSec;
+        this.phase = 'fading_out';
+        this.fadeTimerSec = overflow;
+      }
+    } else if (this.phase === 'fading_out') {
+      this.fadeTimerSec += seconds;
+    }
+  }
+
   reset(): void {
     this.phase = 'normal';
     this.wrongWayTimeSec = 0;
@@ -183,6 +235,7 @@ export class WrongWaySystem {
     this.usedStraightFallback = false;
     this.lastDotVelTangent = 0;
     this.isCurrentlyWrongDirection = false;
+    this.fogStartFactor = PRE_ENCOUNTER_FOG_MAX;
   }
 
   /**
@@ -199,9 +252,12 @@ export class WrongWaySystem {
   update(input: WrongWayUpdateInput): WrongWayUpdateResult {
     const dt = Number.isFinite(input.dt) && input.dt > 0 ? input.dt : 0;
 
-    // Encounter hold & fade-out run strictly on timer regardless of player input.
+    // Encounter reveal, hold & fade-out run strictly on timer regardless of player input.
     if (this.phase === 'encounter') {
       this.encounterTimerSec += dt;
+      const fogT = smoothstep01(this.encounterTimerSec / Math.max(0.1, this.config.encounterFogRampSec));
+      const encounterFogFactor = this.fogStartFactor + (1 - this.fogStartFactor) * fogT;
+      const ghostOpacity = smoothstep01(this.encounterTimerSec / Math.max(0.1, this.config.ghostFadeInSec));
       if (this.encounterTimerSec >= this.config.encounterHoldSec) {
         this.phase = 'fading_out';
         this.fadeTimerSec = 0;
@@ -215,7 +271,10 @@ export class WrongWaySystem {
         sinisterMessage: null,
         triggerOminousCue: false,
         triggerEncounter: false,
-        ghostOpacity: this.phase === 'fading_out' ? 1 : 1,
+        triggerCockpitTransition: false,
+        ghostOpacity,
+        encounterFogFactor,
+        encounterAudioLevel: encounterFogFactor,
         needsFullReset: false,
         usedStraightFallback: this.usedStraightFallback,
       };
@@ -224,7 +283,7 @@ export class WrongWaySystem {
     if (this.phase === 'fading_out') {
       this.fadeTimerSec += dt;
       const progress = Math.min(1, this.fadeTimerSec / Math.max(0.05, this.config.fadeOutSec));
-      const needsFullReset = progress >= 1;
+      const fade = 1 - smoothstep01(progress);
       return {
         phase: this.phase,
         wrongWayActive: true,
@@ -234,8 +293,11 @@ export class WrongWaySystem {
         sinisterMessage: null,
         triggerOminousCue: false,
         triggerEncounter: false,
-        ghostOpacity: 1 - progress,
-        needsFullReset,
+        triggerCockpitTransition: false,
+        ghostOpacity: fade,
+        encounterFogFactor: fade,
+        encounterAudioLevel: fade,
+        needsFullReset: progress >= 1,
         usedStraightFallback: this.usedStraightFallback,
       };
     }
@@ -253,7 +315,6 @@ export class WrongWaySystem {
 
     this.isCurrentlyWrongDirection = input.isReversing || dotVelTangent < -0.5;
 
-    // Accumulate or clear sustained timers.
     if (movingWrongWay) {
       this.wrongWayTimeSec += dt;
       this.correctTimeSec = 0;
@@ -267,7 +328,6 @@ export class WrongWaySystem {
       this.correctTimeSec += dt;
       this.wrongWayTimeSec = Math.max(0, this.wrongWayTimeSec - dt * 2.0);
       if (this.correctTimeSec >= this.config.correctDirectionClearSec) {
-        // Player turned around and committed to the correct direction: reset cleanly.
         this.reset();
         this.lastDotVelTangent = dotVelTangent;
         return {
@@ -279,13 +339,15 @@ export class WrongWaySystem {
           sinisterMessage: null,
           triggerOminousCue: false,
           triggerEncounter: false,
+          triggerCockpitTransition: false,
           ghostOpacity: 0,
+          encounterFogFactor: 0,
+          encounterAudioLevel: 0,
           needsFullReset: false,
           usedStraightFallback: false,
         };
       }
     } else {
-      // Stopped, coasting slowly, or normal reversing: decay pre-warning buildup without resetting active warning.
       if (this.phase === 'normal') {
         this.wrongWayTimeSec = Math.max(0, this.wrongWayTimeSec - dt * 1.25);
       }
@@ -311,18 +373,23 @@ export class WrongWaySystem {
       }
     }
 
+    const preFog = this.getPreEncounterFogFactor();
+
     // Check 3 km encounter trigger (requires straight road ahead OR controlled max-wait fallback).
     let triggerEncounter = false;
+    let triggerCockpitTransition = false;
     if (this.wrongWayMeters >= this.config.encounterDistanceM) {
       const waitElapsed = this.wrongWayMeters - this.config.encounterDistanceM;
       const fallbackHit = waitElapsed >= this.config.maxStraightWaitM;
       if (input.straightAheadOk || fallbackHit) {
+        this.fogStartFactor = preFog;
         this.phase = 'encounter';
         this.encounterTimerSec = 0;
         this.usedStraightFallback = !input.straightAheadOk && fallbackHit;
         this.ominousTimerSec = 0;
         sinisterMessage = null;
         triggerEncounter = true;
+        triggerCockpitTransition = true;
       }
     }
 
@@ -335,7 +402,10 @@ export class WrongWaySystem {
       sinisterMessage,
       triggerOminousCue,
       triggerEncounter,
-      ghostOpacity: this.phase === 'encounter' ? 1 : 0,
+      triggerCockpitTransition,
+      ghostOpacity: 0,
+      encounterFogFactor: triggerEncounter ? this.fogStartFactor : preFog,
+      encounterAudioLevel: triggerEncounter ? this.fogStartFactor : preFog * 0.85,
       needsFullReset: false,
       usedStraightFallback: this.usedStraightFallback,
     };

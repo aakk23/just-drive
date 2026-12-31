@@ -53,6 +53,10 @@ export class GameEngine {
   private readonly wrongWay = new WrongWaySystem();
   private readonly ghostFigure = new GhostFigure();
   private ghostOpacity = 0;
+  private encounterFogFactor = 0;
+  private encounterAudioLevel = 0;
+  private preEncounterCameraMode: CameraMode | null = null;
+  private pendingCockpitVisualSwitch = false;
   private prevTelemetry: VehicleTelemetry | null = null;
   private currTelemetry: VehicleTelemetry | null = null;
   private readonly inputManager: InputManager;
@@ -139,6 +143,9 @@ export class GameEngine {
         advanceWrongWayMeters: (meters: number) => {
           this.wrongWay.forceAdvanceMeters(meters);
         },
+        advanceEncounterSec: (seconds: number) => {
+          this.wrongWay.forceAdvanceEncounterSec(seconds);
+        },
         faceWrongWay: () => {
           const state = this.physicsWorld.getChassisState();
           if (!state) return;
@@ -157,6 +164,7 @@ export class GameEngine {
           encounterActive: this.wrongWay.isEncounterActive(),
           usedFallback: this.wrongWay.getUsedStraightFallback(),
           validRunMeters: this.validRunMeters,
+          cameraMode: this.cameraManager.getMode(),
         }),
       };
     }
@@ -187,7 +195,7 @@ export class GameEngine {
   }
 
   setCameraMode(mode: CameraMode): void {
-    if (this.cameraManager.getMode() === mode) {
+    if (this.wrongWay.isEncounterActive() || this.cameraManager.getMode() === mode) {
       return;
     }
     this.cameraManager.setMode(mode);
@@ -197,6 +205,9 @@ export class GameEngine {
   }
 
   toggleCamera(): void {
+    if (this.wrongWay.isEncounterActive()) {
+      return;
+    }
     const mode = this.cameraManager.toggleMode();
     this.sceneManager.vehicleVisuals.setCameraMode(mode);
     this.audio.playUiClick();
@@ -529,6 +540,9 @@ export class GameEngine {
             straightAheadOk,
           });
           this.ghostOpacity = wwResult.ghostOpacity;
+          this.encounterFogFactor = wwResult.encounterFogFactor;
+          this.encounterAudioLevel = wwResult.encounterAudioLevel;
+          this.sceneManager.setEncounterFogFactor(this.encounterFogFactor);
           this.uiCallbacks.onWrongWayUiChange(wwResult.wrongWayActive, wwResult.sinisterMessage);
 
           if (wwResult.triggerOminousCue) {
@@ -537,6 +551,15 @@ export class GameEngine {
 
           if (wwResult.triggerEncounter) {
             this.spawnWrongWayEncounter(frame.s, localPos);
+          }
+
+          if (wwResult.triggerCockpitTransition) {
+            this.preEncounterCameraMode = this.cameraManager.getMode();
+            if (this.preEncounterCameraMode === 'chase') {
+              this.cameraManager.startEncounterCockpitTransition(0.95);
+              this.pendingCockpitVisualSwitch = true;
+              this.uiCallbacks.onCameraModeChange('cockpit');
+            }
           }
 
           // Protected distance accounting: only credit legitimate forward spline progress.
@@ -677,6 +700,10 @@ export class GameEngine {
     if (telemetry) {
       this.sceneManager.syncVehicle(telemetry, performance.now(), this.prevTelemetry, alpha);
       this.sceneManager.vehicleVisuals.root.updateMatrixWorld(true);
+      if (this.pendingCockpitVisualSwitch && this.cameraManager.getTransitionProgress() >= 0.65) {
+        this.sceneManager.vehicleVisuals.setCameraMode('cockpit');
+        this.pendingCockpitVisualSwitch = false;
+      }
       this.cameraManager.update(
         dt,
         this.sceneManager.vehicleVisuals.cockpitAnchor,
@@ -709,6 +736,7 @@ export class GameEngine {
       wiperPhaseRad: wiperState.phaseRad,
       boostActive: telemetry?.boostActive ?? false,
       boostCharge: telemetry?.boostCharge ?? 1,
+      encounterAudioLevel: this.encounterAudioLevel,
     });
 
     if (isCockpit && this.sceneManager.vehicleVisuals.usesGlbInterior() && this.renderer.threeRenderer) {
@@ -804,8 +832,20 @@ export class GameEngine {
   private clearWrongWaySequence(): void {
     this.wrongWay.reset();
     this.ghostOpacity = 0;
+    this.encounterFogFactor = 0;
+    this.encounterAudioLevel = 0;
+    this.pendingCockpitVisualSwitch = false;
+    this.cameraManager.cancelEncounterTransition();
+    this.sceneManager.setEncounterFogFactor(0);
     this.ghostFigure.hide();
     this.physicsWorld.clearTemporaryBarrier();
+    if (this.preEncounterCameraMode !== null) {
+      const restoreMode = this.preEncounterCameraMode;
+      this.preEncounterCameraMode = null;
+      this.cameraManager.setMode(restoreMode);
+      this.sceneManager.vehicleVisuals.setCameraMode(restoreMode);
+      this.uiCallbacks.onCameraModeChange(restoreMode);
+    }
     this.uiCallbacks.onWrongWayUiChange(false, null);
   }
 

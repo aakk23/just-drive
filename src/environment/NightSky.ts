@@ -357,18 +357,26 @@ export class NightSky {
     this.moonHalo.lookAt(x, y + 2, z);
   }
 
-  update(dt: number, cloudCoverage: number, moonVis: number, pixelRatio: number): void {
+  update(
+    dt: number,
+    cloudCoverage: number,
+    moonVis: number,
+    pixelRatio: number,
+    fogSuppress = 0,
+  ): void {
     this.elapsedSec += dt;
+    const vis = Math.max(0, Math.min(1, 1 - fogSuppress));
+    const effectiveMoonVis = moonVis * vis;
     this.skyMat.uniforms.uTime!.value = this.elapsedSec;
-    this.skyMat.uniforms.uCloudCoverage!.value = cloudCoverage;
-    this.skyMat.uniforms.uMoonVis!.value = moonVis;
+    this.skyMat.uniforms.uCloudCoverage!.value = Math.min(1, cloudCoverage + fogSuppress * 0.8);
+    this.skyMat.uniforms.uMoonVis!.value = effectiveMoonVis;
 
     this.starMat.uniforms.uTime!.value = this.elapsedSec;
     this.starMat.uniforms.uPixelRatio!.value = Math.min(Math.max(pixelRatio, 1), 2);
-    this.starMat.uniforms.uWeatherVis!.value = moonVis;
+    this.starMat.uniforms.uWeatherVis!.value = effectiveMoonVis;
 
-    this.moonMat.opacity = 0.96 * moonVis;
-    this.haloMat.opacity = 0.92 * moonVis;
+    this.moonMat.opacity = 0.96 * effectiveMoonVis;
+    this.haloMat.opacity = 0.92 * effectiveMoonVis;
   }
 
   applyRebaseShift(delta: Vec3): void {

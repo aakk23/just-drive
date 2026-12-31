@@ -23,6 +23,7 @@ export interface AudioTelemetryInput {
   wiperPhaseRad: number;
   boostActive?: boolean;
   boostCharge?: number;
+  encounterAudioLevel?: number; // 0..1 continuous supernatural drone/wind bed
 }
 
 export interface AudioSnapshot {

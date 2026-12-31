@@ -49,6 +49,10 @@ export class AudioManager {
   private boostSource: AudioBufferSourceNode | null = null;
   private boostFilter: BiquadFilterNode | null = null;
   private boostGain: GainNode | null = null;
+  private encounterGain: GainNode | null = null;
+  private encounterDroneA: OscillatorNode | null = null;
+  private encounterDroneB: OscillatorNode | null = null;
+  private encounterWindSource: AudioBufferSourceNode | null = null;
 
   private lastWiperCycle = -1;
   private lastImpactMs = 0;
@@ -404,7 +408,13 @@ export class AudioManager {
     }
     this.wasBoosting = isBoosting;
 
-    // 6. Realistic filtered-noise rubber wiper swish synced to visual sweep
+    // 6. Continuous subtle supernatural drone & cold wind bed during ghost reveal/hold
+    if (this.encounterGain) {
+      const level = Math.min(1, Math.max(0, input.encounterAudioLevel ?? 0));
+      this.encounterGain.gain.setTargetAtTime(level * 0.26, now, level > 0.01 ? 0.35 : 0.45);
+    }
+
+    // 7. Realistic filtered-noise rubber wiper swish synced to visual sweep
     if (input.isCockpit && input.wiperActive && input.rainfall > 0.06) {
       const cycle = Math.floor(input.wiperPhaseRad / Math.PI);
       if (cycle !== this.lastWiperCycle) {
@@ -568,6 +578,43 @@ export class AudioManager {
       this.boostGain.connect(this.sfxGain);
       this.boostSource.start();
 
+      // Continuous subtle supernatural low drone + cold eerie wind bed (zero jumpscare)
+      this.encounterGain = ctx.createGain();
+      this.encounterGain.gain.value = 0;
+      this.encounterGain.connect(this.sfxGain);
+
+      this.encounterDroneA = ctx.createOscillator();
+      this.encounterDroneB = ctx.createOscillator();
+      this.encounterDroneA.type = 'sine';
+      this.encounterDroneB.type = 'triangle';
+      this.encounterDroneA.frequency.value = 46;
+      this.encounterDroneB.frequency.value = 48.7;
+      const droneLp = ctx.createBiquadFilter();
+      droneLp.type = 'lowpass';
+      droneLp.frequency.value = 140;
+      const droneMix = ctx.createGain();
+      droneMix.gain.value = 0.65;
+      this.encounterDroneA.connect(droneLp);
+      this.encounterDroneB.connect(droneLp);
+      droneLp.connect(droneMix);
+      droneMix.connect(this.encounterGain);
+      this.encounterDroneA.start();
+      this.encounterDroneB.start();
+
+      this.encounterWindSource = ctx.createBufferSource();
+      this.encounterWindSource.buffer = this.pinkBuffer;
+      this.encounterWindSource.loop = true;
+      const encWindBp = ctx.createBiquadFilter();
+      encWindBp.type = 'bandpass';
+      encWindBp.frequency.value = 285;
+      encWindBp.Q.value = 3.6;
+      const encWindMix = ctx.createGain();
+      encWindMix.gain.value = 0.32;
+      this.encounterWindSource.connect(encWindBp);
+      encWindBp.connect(encWindMix);
+      encWindMix.connect(this.encounterGain);
+      this.encounterWindSource.start();
+
       this.applyVolumes();
       this.status = ctx.state === 'running' ? 'running' : 'suspended';
     } catch (err) {
@@ -601,6 +648,12 @@ export class AudioManager {
     stopSafe(this.rainSource);
     stopSafe(this.windSource);
     stopSafe(this.boostSource);
+    stopSafe(this.encounterWindSource);
+    try { this.encounterDroneA?.stop(); } catch { /* already stopped */ }
+    try { this.encounterDroneB?.stop(); } catch { /* already stopped */ }
+    this.encounterDroneA?.disconnect();
+    this.encounterDroneB?.disconnect();
+    this.encounterGain?.disconnect();
     this.masterGain?.disconnect();
     if (this.ctx) {
       void this.ctx.close();
