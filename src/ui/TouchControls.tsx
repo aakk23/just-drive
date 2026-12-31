@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import type { TouchControlAction } from '../controls/TouchController.ts';
 import type { GameEngine } from '../engine/GameEngine.ts';
 import { useGameStore } from '../state/gameStore.ts';
+import { BoostIcon, BrakePedalIcon, GasPedalIcon } from './Icons.tsx';
 
 interface TouchControlsProps {
   engineRef: React.RefObject<GameEngine | null>;
@@ -21,59 +22,6 @@ function degToNormalizedSteer(deg: number): number {
   }
   const scaled = (abs - DEADZONE_DEG) / (MAX_WHEEL_DEG - DEADZONE_DEG);
   return Math.sign(deg) * Math.min(1, Math.max(0, scaled));
-}
-
-function BrakeIcon() {
-  return (
-    <svg viewBox="0 0 48 48" width="38" height="38" fill="none" aria-hidden="true">
-      <rect
-        x="8"
-        y="9"
-        width="32"
-        height="30"
-        rx="6"
-        stroke="currentColor"
-        strokeWidth="2.4"
-      />
-      <line x1="15" y1="18" x2="33" y2="18" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" />
-      <line x1="15" y1="24" x2="33" y2="24" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" />
-      <line x1="15" y1="30" x2="33" y2="30" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-function GasIcon() {
-  return (
-    <svg viewBox="0 0 48 64" width="40" height="54" fill="none" aria-hidden="true">
-      <rect
-        x="10"
-        y="6"
-        width="28"
-        height="52"
-        rx="7"
-        stroke="currentColor"
-        strokeWidth="2.4"
-      />
-      <path
-        d="M17 20l7-7 7 7"
-        stroke="currentColor"
-        strokeWidth="2.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <line x1="17" y1="30" x2="31" y2="30" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" />
-      <line x1="17" y1="38" x2="31" y2="38" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" />
-      <line x1="17" y1="46" x2="31" y2="46" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-function BoostIcon() {
-  return (
-    <svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor" aria-hidden="true">
-      <path d="M13.2 2.2 4.8 13.1h5.6l-1.6 8.7 8.4-10.9h-5.6l1.6-8.7Z" />
-    </svg>
-  );
 }
 
 interface PedalPadProps {
@@ -130,9 +78,9 @@ function PedalPad({
 }
 
 /**
- * Multitouch-safe mobile driving controls:
- * - Analog rotatable steering wheel on the left (pointer-angle unwrapping + spring return)
- * - Wider icon-only Brake & Throttle pedals on the right
+ * Multitouch-safe mobile driving controls styled in the Horizon Lightbar aesthetic:
+ * - Analog rotatable 3-spoke sport steering wheel with Guards Red 12 o'clock stripe
+ * - Minimal glass Boost, Brake, and Throttle pads
  */
 export function TouchControls({ engineRef }: TouchControlsProps) {
   const started = useGameStore((s) => s.started);
@@ -171,7 +119,6 @@ export function TouchControls({ engineRef }: TouchControlsProps) {
       const dt = Math.min(0.25, Math.max(0.001, (now - lastSpringTsRef.current) / 1000));
       lastSpringTsRef.current = now;
 
-      // Exponential spring return (~150ms wall-clock from full lock back to center).
       const next = wheelDegRef.current * Math.pow(0.0005, dt);
       if (Math.abs(next) < 0.6) {
         wheelDegRef.current = 0;
@@ -231,7 +178,6 @@ export function TouchControls({ engineRef }: TouchControlsProps) {
     const { x: cx, y: cy } = centerRef.current;
     const dx = e.clientX - cx;
     const dy = e.clientY - cy;
-    // Ignore tiny jitter right over the dead-center horn pad.
     if (dx * dx + dy * dy < 64) {
       return;
     }
@@ -316,73 +262,60 @@ export function TouchControls({ engineRef }: TouchControlsProps) {
         onLostPointerCapture={handleWheelUp}
         onContextMenu={(e) => e.preventDefault()}
       >
-        {/* Fixed outer reference bezel & 12 o'clock center mark */}
         <svg className="touch-wheel-bezel" viewBox="0 0 140 140" aria-hidden="true">
           <circle
             cx="70"
             cy="70"
             r="66"
             fill="none"
-            stroke="rgba(148, 163, 184, 0.22)"
-            strokeWidth="1.5"
+            stroke="rgba(243, 241, 237, 0.16)"
+            strokeWidth="1.2"
             strokeDasharray="3 5"
           />
-          <line x1="70" y1="2" x2="70" y2="10" stroke="#60a5fa" strokeWidth="2.4" strokeLinecap="round" />
+          <line x1="70" y1="2" x2="70" y2="10" stroke="#ff3126" strokeWidth="2.4" strokeLinecap="round" />
         </svg>
 
-        {/* Rotating 3-spoke sport wheel */}
         <div ref={wheelRotorRef} className="touch-wheel-rotor">
           <svg viewBox="0 0 140 140" className="touch-wheel-svg" aria-hidden="true">
             <defs>
               <radialGradient id="wheelHubGrad" cx="50%" cy="38%" r="65%">
-                <stop offset="0%" stopColor="rgba(30, 41, 59, 0.94)" />
-                <stop offset="100%" stopColor="rgba(8, 12, 22, 0.96)" />
+                <stop offset="0%" stopColor="rgba(22, 26, 36, 0.96)" />
+                <stop offset="100%" stopColor="rgba(6, 8, 14, 0.98)" />
               </radialGradient>
             </defs>
-            {/* Outer rim */}
             <circle
               cx="70"
               cy="70"
               r="52"
               fill="none"
-              stroke="rgba(226, 232, 240, 0.34)"
-              strokeWidth="14"
+              stroke="rgba(243, 241, 237, 0.34)"
+              strokeWidth="13"
             />
             <circle
               cx="70"
               cy="70"
               r="52"
               fill="none"
-              stroke="rgba(15, 23, 42, 0.72)"
-              strokeWidth="10"
+              stroke="rgba(9, 12, 18, 0.84)"
+              strokeWidth="9"
             />
-            {/* Top 12 o'clock centering stripe */}
-            <rect
-              x="67"
-              y="11"
-              width="6"
-              height="14"
-              rx="2.5"
-              fill="#60a5fa"
-            />
-            {/* 3 sport spokes */}
-            <path d="M22 65 L54 67 L54 75 L22 77 Z" fill="rgba(51, 65, 85, 0.9)" />
-            <path d="M118 65 L86 67 L86 75 L118 77 Z" fill="rgba(51, 65, 85, 0.9)" />
-            <path d="M62 84 L78 84 L74 122 L66 122 Z" fill="rgba(51, 65, 85, 0.9)" />
-            {/* Metallic spoke accents */}
-            <line x1="27" y1="71" x2="50" y2="71" stroke="rgba(226, 232, 240, 0.35)" strokeWidth="1.6" strokeLinecap="round" />
-            <line x1="90" y1="71" x2="113" y2="71" stroke="rgba(226, 232, 240, 0.35)" strokeWidth="1.6" strokeLinecap="round" />
-            <line x1="70" y1="88" x2="70" y2="114" stroke="rgba(226, 232, 240, 0.3)" strokeWidth="1.6" strokeLinecap="round" />
-            {/* Center horn pad */}
+            {/* Signature Guards Red 12 o'clock center marker */}
+            <rect x="67" y="12" width="6" height="12" rx="2.5" fill="#ff3126" />
+            <path d="M22 65 L54 67 L54 75 L22 77 Z" fill="rgba(24, 28, 38, 0.92)" />
+            <path d="M118 65 L86 67 L86 75 L118 77 Z" fill="rgba(24, 28, 38, 0.92)" />
+            <path d="M62 84 L78 84 L74 122 L66 122 Z" fill="rgba(24, 28, 38, 0.92)" />
+            <line x1="27" y1="71" x2="50" y2="71" stroke="rgba(243, 241, 237, 0.28)" strokeWidth="1.4" strokeLinecap="round" />
+            <line x1="90" y1="71" x2="113" y2="71" stroke="rgba(243, 241, 237, 0.28)" strokeWidth="1.4" strokeLinecap="round" />
+            <line x1="70" y1="88" x2="70" y2="114" stroke="rgba(243, 241, 237, 0.24)" strokeWidth="1.4" strokeLinecap="round" />
             <circle
               cx="70"
               cy="70"
               r="18"
               fill="url(#wheelHubGrad)"
-              stroke="rgba(203, 213, 225, 0.34)"
-              strokeWidth="1.6"
+              stroke="rgba(243, 241, 237, 0.28)"
+              strokeWidth="1.5"
             />
-            <circle cx="70" cy="70" r="6" fill="none" stroke="rgba(96, 165, 250, 0.72)" strokeWidth="1.6" />
+            <line x1="60" y1="70" x2="80" y2="70" stroke="#ff3126" strokeWidth="2.1" strokeLinecap="round" />
           </svg>
         </div>
       </div>
@@ -394,7 +327,7 @@ export function TouchControls({ engineRef }: TouchControlsProps) {
             ariaLabel="Boost"
             className="touch-btn touch-boost"
             testId="touch-boost"
-            icon={<BoostIcon />}
+            icon={<BoostIcon size={24} />}
             onPress={handlePress}
             onRelease={handleRelease}
           />
@@ -404,7 +337,7 @@ export function TouchControls({ engineRef }: TouchControlsProps) {
               ariaLabel="Brake"
               className="touch-btn touch-brake"
               testId="touch-brake"
-              icon={<BrakeIcon />}
+              icon={<BrakePedalIcon size={38} />}
               onPress={handlePress}
               onRelease={handleRelease}
             />
@@ -413,7 +346,7 @@ export function TouchControls({ engineRef }: TouchControlsProps) {
               ariaLabel="Throttle"
               className="touch-btn touch-gas"
               testId="touch-throttle"
-              icon={<GasIcon />}
+              icon={<GasPedalIcon size={38} />}
               onPress={handlePress}
               onRelease={handleRelease}
             />

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { GameEngine } from '../engine/GameEngine.ts';
 import { formatDistanceKm } from '../state/driveRecords.ts';
 import { useGameStore } from '../state/gameStore.ts';
+import { PauseIcon } from './Icons.tsx';
 
 interface HudProps {
   engineRef: React.RefObject<GameEngine | null>;
@@ -16,9 +17,8 @@ interface HudReadout {
 }
 
 /**
- * Minimal scenic game-view overlay for both desktop and mobile:
- * shows only the subtle speed/distance readout and the Pause button.
- * All settings, camera, lights, weather, audio, and diagnostics live inside PauseMenu.
+ * Minimal Poster HUD — zero-chrome floating whisper numerals with a 2px Horizon Lightbar boost line.
+ * Positioned bottom-left on desktop, top-left on mobile/coarse viewports so touch controls never obscure it.
  */
 export function HUD({ engineRef }: HudProps) {
   const started = useGameStore((s) => s.started);
@@ -57,64 +57,67 @@ export function HUD({ engineRef }: HudProps) {
     return null;
   }
 
+  const boostPct = Math.round(Math.max(0, Math.min(1, readout.boostCharge)) * 100);
+
   return (
     <>
-      <div className="hud-topbar">
-        <div className="hud-cluster-left">
-          <div
-            className={`hud-chip hud-speed-chip${readout.boostActive ? ' hud-speed-boosting' : ''}`}
-            data-testid="hud-speed"
-          >
-            <span className="hud-speed-value">{Math.round(readout.speedKmh)}</span>
-            <span className="hud-speed-unit">KM/H</span>
-            <span className="hud-gear" data-testid="hud-gear">
+      {/* Bare floating speed readout (no box card chrome) */}
+      <div
+        className={`hud-whisper${readout.boostActive ? ' is-boosting' : ''}`}
+        data-testid="hud-speed"
+      >
+        <div className="hud-whisper-main">
+          <span className="hud-whisper-speed">{Math.round(readout.speedKmh)}</span>
+          <div className="hud-whisper-meta">
+            <span className="hud-whisper-gear" data-testid="hud-gear">
               {readout.gear < 0 ? 'R' : readout.gear}
             </span>
-            <span
-              className="hud-odo"
-              data-testid="hud-odo"
-              title={`Best single drive: ${formatDistanceKm(records.bestRunMeters)} · Overall: ${formatDistanceKm(records.totalDistanceMeters)}`}
-            >
-              {(readout.distanceMeters / 1000).toFixed(2)} km
-            </span>
-            {newBestReached && (
-              <span className="hud-best-badge" data-testid="hud-new-best">
-                BEST
-              </span>
-            )}
-          </div>
-          <div
-            className={`hud-boost-track${readout.boostActive ? ' is-active' : ''}`}
-            title="Boost (Hold Shift)"
-            aria-label={`Boost ${Math.round(readout.boostCharge * 100)}%`}
-            data-testid="hud-boost-bar"
-          >
-            <div
-              className="hud-boost-fill"
-              style={{ width: `${Math.round(Math.max(0, Math.min(1, readout.boostCharge)) * 100)}%` }}
-            />
+            <span className="hud-whisper-unit">KM/H</span>
           </div>
         </div>
 
-        <button
-          type="button"
-          className="hud-pause-btn"
-          onClick={() => engineRef.current?.togglePause()}
-          title="Pause (P / Esc)"
-          aria-label="Pause"
-          data-testid="btn-pause"
-        >
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
-            <rect x="6" y="4.5" width="4.2" height="15" rx="1.4" />
-            <rect x="13.8" y="4.5" width="4.2" height="15" rx="1.4" />
-          </svg>
-          <span className="hud-pause-label">Pause</span>
-        </button>
+        <div className="hud-whisper-sub">
+          <div
+            className={`hud-lightbar-track${readout.boostActive ? ' is-active' : ''}`}
+            title="Boost (Hold Shift)"
+            aria-label={`Boost ${boostPct}%`}
+            data-testid="hud-boost-bar"
+          >
+            <div className="hud-lightbar-fill" style={{ width: `${boostPct}%` }} />
+          </div>
+
+          <span
+            className="hud-whisper-odo"
+            data-testid="hud-odo"
+            title={`Best single drive: ${formatDistanceKm(records.bestRunMeters)} · Overall: ${formatDistanceKm(records.totalDistanceMeters)}`}
+          >
+            {(readout.distanceMeters / 1000).toFixed(2)} km
+          </span>
+
+          {newBestReached && (
+            <span className="hud-best-badge" data-testid="hud-new-best">
+              BEST
+            </span>
+          )}
+        </div>
       </div>
+
+      {/* Whisper circular Pause button top-right */}
+      <button
+        type="button"
+        className="hud-pause-circle"
+        onClick={() => engineRef.current?.togglePause()}
+        title="Pause (P / Esc)"
+        aria-label="Pause"
+        data-testid="btn-pause"
+      >
+        <PauseIcon size={15} />
+      </button>
 
       {wrongWayVisible && (
         <div className="hud-wrong-way" role="status" aria-live="polite" data-testid="hud-wrong-way">
-          WRONG WAY
+          <span>WRONG WAY</span>
+          <div className="jd-lightbar-line hud-wrong-way-bar" aria-hidden="true" />
         </div>
       )}
 
@@ -125,7 +128,9 @@ export function HUD({ engineRef }: HudProps) {
           aria-live="assertive"
           data-testid="hud-sinister-notice"
         >
-          {sinisterMessage}
+          <div className="jd-lightbar-line hud-sinister-bar" aria-hidden="true" />
+          <p className="hud-sinister-text">{sinisterMessage}</p>
+          <div className="jd-lightbar-line hud-sinister-bar is-bottom" aria-hidden="true" />
         </div>
       )}
 

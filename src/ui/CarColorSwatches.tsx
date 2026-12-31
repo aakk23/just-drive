@@ -17,22 +17,24 @@ export function CarColorSwatches({ engineRef, variant }: CarColorSwatchesProps) 
 
   return (
     <div
-      className={variant === 'start' ? 'start-color-row' : 'pause-group'}
+      className={variant === 'start' ? 'setup-paint-group' : 'bento-paint-wrap'}
       data-testid={`${prefix}-car-color`}
     >
-      <div className={variant === 'start' ? 'start-color-head' : 'pause-color-head'}>
-        <span className={variant === 'start' ? 'start-color-label' : 'pause-label'}>
-          Paint
-        </span>
+      <div className="swatch-head">
+        <span className="bento-kicker">Paint</span>
         <span
-          className={variant === 'start' ? 'start-color-name' : 'pause-color-name'}
+          className="swatch-active-name"
           data-testid={`${prefix}-car-color-name`}
         >
           {activeSpec.label}
         </span>
       </div>
 
-      <div className="color-swatches" role="radiogroup" aria-label="Car paint colour">
+      <div
+        className={variant === 'pause' ? 'color-swatches color-swatches-grid' : 'color-swatches'}
+        role="radiogroup"
+        aria-label="Car paint colour"
+      >
         {PLAYER_CAR_COLORS.map((c) => {
           const selected = c.id === playerCarColor;
           return (
@@ -43,9 +45,7 @@ export function CarColorSwatches({ engineRef, variant }: CarColorSwatchesProps) 
               aria-checked={selected}
               aria-label={c.label}
               title={c.label}
-              className={`color-swatch ${selected ? 'color-swatch-active' : ''} ${
-                variant === 'start' ? 'color-swatch-sm' : ''
-              }`}
+              className={`color-swatch${selected ? ' color-swatch-active' : ''}`}
               style={{ backgroundColor: c.swatchHex }}
               onClick={() => engineRef.current?.setPlayerCarColor(c.id)}
               data-testid={`${prefix}-color-${c.id}`}

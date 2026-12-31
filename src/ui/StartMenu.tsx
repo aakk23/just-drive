@@ -1,14 +1,32 @@
+import { useEffect, useRef, useState } from 'react';
 import type { GameEngine } from '../engine/GameEngine.ts';
-import { GRAPHICS_PRESETS, TRAFFIC_DENSITY_PRESETS } from '../state/graphicsSettings.ts';
 import { formatDistanceKm } from '../state/driveRecords.ts';
 import { useGameStore } from '../state/gameStore.ts';
+import { GRAPHICS_PRESETS, TRAFFIC_DENSITY_PRESETS } from '../state/graphicsSettings.ts';
+import { PLAYER_CAR_COLOR_MAP } from '../vehicle/vehicleColors.ts';
 import { SCENERY_OPTIONS } from '../world/types.ts';
 import { CarColorSwatches } from './CarColorSwatches.tsx';
+import {
+  ChaseIcon,
+  CloseIcon,
+  CockpitIcon,
+  ForestIcon,
+  MountainIcon,
+  SlidersIcon,
+  WeatherIcon,
+} from './Icons.tsx';
 
 interface StartMenuProps {
   engineRef: React.RefObject<GameEngine | null>;
 }
 
+/**
+ * Minimal Poster Start Menu:
+ * - Centered hero wordmark suspended above the glowing Horizon Lightbar & DRIVE pill.
+ * - Quick Scenery & Weather pills top-left.
+ * - Collapsible Drive Setup popover top-right (Paint, Camera, Traffic, Quality).
+ * - Whisper telemetry & credit along the bottom hairline.
+ */
 export function StartMenu({ engineRef }: StartMenuProps) {
   const started = useGameStore((s) => s.started);
   const rendererStatus = useGameStore((s) => s.rendererStatus);
@@ -17,9 +35,31 @@ export function StartMenu({ engineRef }: StartMenuProps) {
   const scenery = useGameStore((s) => s.scenery);
   const graphicsPreset = useGameStore((s) => s.graphicsPreset);
   const trafficDensity = useGameStore((s) => s.trafficDensity);
+  const playerCarColor = useGameStore((s) => s.playerCarColor);
   const records = useGameStore((s) => s.records);
-  const sceneryLabel =
-    SCENERY_OPTIONS.find((o) => o.id === scenery)?.label.toUpperCase() ?? 'FOREST';
+
+  const [setupOpen, setSetupOpen] = useState(false);
+  const setupRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!setupOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (setupRef.current && !setupRef.current.contains(e.target as Node)) {
+        setSetupOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSetupOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [setupOpen]);
 
   if (
     started ||
@@ -30,118 +70,179 @@ export function StartMenu({ engineRef }: StartMenuProps) {
     return null;
   }
 
+  const sceneryLabel =
+    SCENERY_OPTIONS.find((o) => o.id === scenery)?.label ?? 'Forest';
+
   const weatherLabel =
     weatherMode === 'dynamic'
-      ? 'AUTO'
+      ? 'Auto'
       : weatherMode === 'rain_fog'
-        ? 'RAIN+FOG'
-        : weatherMode.toUpperCase();
+        ? 'Rain+Fog'
+        : weatherMode[0]!.toUpperCase() + weatherMode.slice(1);
+
+  const activePaintHex = PLAYER_CAR_COLOR_MAP[playerCarColor].swatchHex;
 
   return (
-    <div className="start-overlay" role="dialog" aria-modal="true" data-testid="start-menu">
-      <div className="start-hud">
-        <div className="start-brand">
-          <h1 className="start-wordmark">Just Drive</h1>
-          <div className="start-streak" aria-hidden="true" />
-        </div>
+    <div className="start-poster-overlay" role="dialog" aria-modal="true" data-testid="start-menu">
+      {/* Top-left quick world pills */}
+      <div className="start-corner-left">
+        <button
+          type="button"
+          className="poster-pill"
+          onClick={() => engineRef.current?.cycleScenery()}
+          data-testid="start-btn-scenery"
+          title="Switch scenery"
+        >
+          {scenery === 'mountain_pass' ? <MountainIcon size={14} /> : <ForestIcon size={14} />}
+          <span>{sceneryLabel}</span>
+        </button>
 
-        <nav className="start-list" aria-label="Start Menu">
-          <button
-            type="button"
-            className="start-item start-item-active"
-            onClick={() => engineRef.current?.startDrive()}
-            data-testid="btn-start-drive"
-            autoFocus
+        <button
+          type="button"
+          className="poster-pill"
+          onClick={() => engineRef.current?.cycleWeather()}
+          data-testid="start-btn-weather"
+          title="Switch weather"
+        >
+          <WeatherIcon mode={weatherMode} size={14} />
+          <span>{weatherLabel}</span>
+        </button>
+      </div>
+
+      {/* Top-right collapsible Drive Setup popover */}
+      <div className="start-corner-right" ref={setupRef}>
+        <button
+          type="button"
+          className={`poster-pill poster-pill-setup${setupOpen ? ' is-open' : ''}`}
+          onClick={() => setSetupOpen((open) => !open)}
+          aria-expanded={setupOpen}
+          aria-controls="start-setup-popover"
+          data-testid="start-btn-setup"
+        >
+          <span
+            className="setup-dot"
+            style={{ backgroundColor: activePaintHex }}
+            aria-hidden="true"
+          />
+          <SlidersIcon size={14} />
+          <span>Setup</span>
+        </button>
+
+        {setupOpen && (
+          <div
+            id="start-setup-popover"
+            className="setup-popover"
+            role="region"
+            aria-label="Drive setup"
+            data-testid="start-setup-popover"
           >
-            <span>Start Driving</span>
-            <span className="start-item-value" aria-hidden="true">↵</span>
-          </button>
+            <div className="setup-pop-head">
+              <span className="bento-kicker">Drive Setup</span>
+              <button
+                type="button"
+                className="setup-close-btn"
+                onClick={() => setSetupOpen(false)}
+                aria-label="Close setup"
+              >
+                <CloseIcon size={14} />
+              </button>
+            </div>
 
-          <button
-            type="button"
-            className="start-item"
-            onClick={() => engineRef.current?.cycleScenery()}
-            data-testid="start-btn-scenery"
-          >
-            <span>Scenery</span>
-            <span className="start-item-value">{sceneryLabel}</span>
-          </button>
+            <CarColorSwatches engineRef={engineRef} variant="start" />
 
-          <button
-            type="button"
-            className="start-item"
-            onClick={() => engineRef.current?.toggleCamera()}
-            data-testid="start-btn-camera"
-          >
-            <span>View</span>
-            <span className="start-item-value">
-              {cameraMode === 'cockpit' ? 'COCKPIT' : 'CHASE'}
-            </span>
-          </button>
+            <div className="setup-view-seg" role="group" aria-label="Starting camera view">
+              <button
+                type="button"
+                className={`setup-seg-btn${cameraMode === 'chase' ? ' is-active' : ''}`}
+                onClick={() => engineRef.current?.setCameraMode('chase')}
+                data-testid="start-btn-camera"
+              >
+                <ChaseIcon size={13} />
+                <span>Chase</span>
+              </button>
+              <button
+                type="button"
+                className={`setup-seg-btn${cameraMode === 'cockpit' ? ' is-active' : ''}`}
+                onClick={() => engineRef.current?.setCameraMode('cockpit')}
+              >
+                <CockpitIcon size={13} />
+                <span>Cockpit</span>
+              </button>
+            </div>
 
-          <button
-            type="button"
-            className="start-item"
-            onClick={() => engineRef.current?.cycleWeather()}
-            data-testid="start-btn-weather"
-          >
-            <span>Weather</span>
-            <span className="start-item-value">{weatherLabel}</span>
-          </button>
+            <div className="setup-pair">
+              <button
+                type="button"
+                className="setup-mini-btn"
+                onClick={() => engineRef.current?.cycleTrafficDensity()}
+                data-testid="start-btn-traffic"
+              >
+                <span className="setup-mini-label">Traffic</span>
+                <span className="setup-mini-val">
+                  {TRAFFIC_DENSITY_PRESETS[trafficDensity].label.toUpperCase()}
+                </span>
+              </button>
 
-          <button
-            type="button"
-            className="start-item"
-            onClick={() => engineRef.current?.cycleGraphicsPreset()}
-            data-testid="start-btn-quality"
-          >
-            <span>Quality</span>
-            <span className="start-item-value">
-              {GRAPHICS_PRESETS[graphicsPreset].label.toUpperCase()}
-            </span>
-          </button>
+              <button
+                type="button"
+                className="setup-mini-btn"
+                onClick={() => engineRef.current?.cycleGraphicsPreset()}
+                data-testid="start-btn-quality"
+              >
+                <span className="setup-mini-label">Quality</span>
+                <span className="setup-mini-val">
+                  {GRAPHICS_PRESETS[graphicsPreset].label.toUpperCase()}
+                </span>
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
 
-          <button
-            type="button"
-            className="start-item"
-            onClick={() => engineRef.current?.cycleTrafficDensity()}
-            data-testid="start-btn-traffic"
-          >
-            <span>Traffic</span>
-            <span className="start-item-value">
-              {TRAFFIC_DENSITY_PRESETS[trafficDensity].label.toUpperCase()}
-            </span>
-          </button>
+      {/* Centered Hero Poster Title + Horizon Lightbar + DRIVE pill */}
+      <div className="start-poster-hero">
+        <span className="start-poster-kicker">An Endless Night Drive</span>
+        <h1 className="start-poster-title">Just Drive</h1>
+        <div className="jd-lightbar-line start-poster-bar" aria-hidden="true" />
+        <button
+          type="button"
+          className="start-drive-pill"
+          onClick={() => engineRef.current?.startDrive()}
+          data-testid="btn-start-drive"
+          autoFocus
+        >
+          Drive
+        </button>
+      </div>
 
-          <CarColorSwatches engineRef={engineRef} variant="start" />
-        </nav>
-
-        <div className="start-telemetry" data-testid="start-records">
-          <div className="start-tel-item">
-            <span className="start-tel-label">OVERALL</span>
+      {/* Whisper bottom hairline footer */}
+      <footer className="start-poster-footer">
+        <div className="start-poster-records" data-testid="start-records">
+          <div className="poster-rec-item">
+            <span className="poster-rec-label">TOTAL</span>
             <strong data-testid="record-total">
               {formatDistanceKm(records.totalDistanceMeters)}
             </strong>
           </div>
-          <div className="start-tel-sep" aria-hidden="true" />
-          <div className="start-tel-item">
-            <span className="start-tel-label">BEST</span>
+          <span className="poster-rec-sep" aria-hidden="true" />
+          <div className="poster-rec-item">
+            <span className="poster-rec-label">BEST</span>
             <strong data-testid="record-best">
               {formatDistanceKm(records.bestRunMeters)}
             </strong>
           </div>
         </div>
-      </div>
 
-      <a
-        href="https://github.com/aakk23"
-        target="_blank"
-        rel="noopener noreferrer"
-        className="start-credit"
-        data-testid="start-github-credit"
-      >
-        Built by <span>aakk23</span>
-      </a>
+        <a
+          href="https://github.com/aakk23"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="start-credit"
+          data-testid="start-github-credit"
+        >
+          Built by <span>aakk23</span>
+        </a>
+      </footer>
     </div>
   );
 }

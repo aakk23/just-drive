@@ -48,19 +48,19 @@ export function OrientationOverlay() {
               height="36"
               rx="4.5"
               stroke="currentColor"
-              strokeWidth="2.3"
+              strokeWidth="2.1"
               className="orientation-phone"
             />
             <circle cx="36" cy="49" r="1.8" fill="currentColor" className="orientation-phone" />
             <path
               d="M59 24a24 24 0 0 1-5 24"
-              stroke="#60a5fa"
+              stroke="#ff3126"
               strokeWidth="2.2"
               strokeLinecap="round"
             />
             <path
               d="M60 18l-1 7-7-1"
-              stroke="#60a5fa"
+              stroke="#ff3126"
               strokeWidth="2.2"
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -68,7 +68,8 @@ export function OrientationOverlay() {
           </svg>
         </div>
         <h2>Rotate Your Device</h2>
-        <p>Just Drive is locked to horizontal view for steering wheel &amp; pedal controls.</p>
+        <div className="jd-lightbar-line orientation-bar" aria-hidden="true" />
+        <p>Just Drive is designed for landscape view with steering wheel &amp; pedal controls.</p>
         <button
           type="button"
           className="orientation-btn"
