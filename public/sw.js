@@ -1,4 +1,4 @@
-const CACHE_NAME = 'just-drive-v2';
+const CACHE_NAME = 'just-drive-v3';
 const APP_SHELL = [
   '/',
   '/index.html',

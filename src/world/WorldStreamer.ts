@@ -94,6 +94,8 @@ export class WorldStreamer {
   private readonly pool: ObjectPool<RoadSegment>;
   private readonly active = new Map<number, RoadSegment>();
   private currentSegmentIndex = 0;
+  private segmentsAhead = SEGMENTS_AHEAD;
+  private segmentsBehind = SEGMENTS_BEHIND;
   private colliderBridge: WorldColliderBridge | null = null;
 
   constructor(
@@ -140,6 +142,19 @@ export class WorldStreamer {
 
   getScenery(): SceneryId {
     return this.spline.getScenery();
+  }
+
+  setWindowSize(ahead: number, behind: number): void {
+    const nextAhead = Math.max(3, Math.round(ahead));
+    const nextBehind = Math.max(2, Math.round(behind));
+    if (nextAhead === this.segmentsAhead && nextBehind === this.segmentsBehind) {
+      return;
+    }
+    this.segmentsAhead = nextAhead;
+    this.segmentsBehind = nextBehind;
+    if (this.active.size > 0) {
+      this.ensureWindow(this.currentSegmentIndex);
+    }
   }
 
   setScenery(scenery: SceneryId): RoadSpawnPoint {
@@ -280,8 +295,8 @@ export class WorldStreamer {
   }
 
   private ensureWindow(centerIdx: number): void {
-    const minIdx = centerIdx - SEGMENTS_BEHIND;
-    const maxIdx = centerIdx + SEGMENTS_AHEAD;
+    const minIdx = centerIdx - this.segmentsBehind;
+    const maxIdx = centerIdx + this.segmentsAhead;
 
     // 1. Recycle out-of-window segments first so pool handles new ones with zero extra allocations.
     for (const [idx, seg] of this.active) {
@@ -327,6 +342,11 @@ export class WorldStreamer {
           localOrigin,
         );
       }
+    }
+
+    // 3. Apply 2-level pine LOD: full drooping boughs within ±1 segment, lightweight silhouettes beyond.
+    for (const [idx, seg] of this.active) {
+      seg.setFarLod(Math.abs(idx - centerIdx) >= 2);
     }
   }
 

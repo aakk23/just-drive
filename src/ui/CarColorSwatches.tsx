@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useAuth } from '../auth/AuthProvider.tsx';
 import type { GameEngine } from '../engine/GameEngine.ts';
 import { ACHIEVEMENT_MAP } from '../progress/achievementCatalog.ts';
@@ -20,7 +20,10 @@ export function CarColorSwatches({ engineRef, variant }: CarColorSwatchesProps) 
   const unlocked = useGameStore((s) => s.unlockedAchievements);
   const [lockedHint, setLockedHint] = useState<string | null>(null);
 
-  const unlockedIds = new Set(unlocked.map((r) => r.achievementId));
+  const unlockedIds = useMemo(
+    () => new Set(unlocked.map((r) => r.achievementId)),
+    [unlocked],
+  );
   const activeSpec = PLAYER_CAR_COLOR_MAP[playerCarColor];
   const prefix = variant === 'start' ? 'start' : 'pause';
 

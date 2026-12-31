@@ -45,6 +45,9 @@ export interface GraphicsPresetConfig {
   mirrorsEnabled: boolean;
   mirrorWidth: number;
   mirrorHeight: number;
+  mirrorFrameSkip: number; // 1 = every frame, 2 = 30 Hz half-rate
+  segmentsAhead: number;
+  segmentsBehind: number;
   rainScale: number;
 }
 
@@ -65,6 +68,9 @@ export const GRAPHICS_PRESETS: Record<GraphicsPresetId, GraphicsPresetConfig> = 
     mirrorsEnabled: true,
     mirrorWidth: 512,
     mirrorHeight: 256,
+    mirrorFrameSkip: 1,
+    segmentsAhead: 9,
+    segmentsBehind: 5,
     rainScale: 1.0,
   },
   balanced: {
@@ -76,6 +82,9 @@ export const GRAPHICS_PRESETS: Record<GraphicsPresetId, GraphicsPresetConfig> = 
     mirrorsEnabled: true,
     mirrorWidth: 320,
     mirrorHeight: 160,
+    mirrorFrameSkip: 2,
+    segmentsAhead: 7,
+    segmentsBehind: 3,
     rainScale: 0.65,
   },
   low: {
@@ -87,6 +96,9 @@ export const GRAPHICS_PRESETS: Record<GraphicsPresetId, GraphicsPresetConfig> = 
     mirrorsEnabled: false,
     mirrorWidth: 256,
     mirrorHeight: 128,
+    mirrorFrameSkip: 2,
+    segmentsAhead: 5,
+    segmentsBehind: 3,
     rainScale: 0.4,
   },
 };

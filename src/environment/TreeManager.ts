@@ -363,6 +363,7 @@ export interface SharedForestAssets {
   pineBGeometry: THREE.BufferGeometry;
   pineCGeometry: THREE.BufferGeometry;
   pineDGeometry: THREE.BufferGeometry;
+  pineFarGeometry: THREE.BufferGeometry;
   bushGeometry: THREE.BufferGeometry;
   rockGeometry: THREE.BufferGeometry;
   treeMaterial: THREE.MeshLambertMaterial;
@@ -433,6 +434,17 @@ export function createSharedForestAssets(moonDir: THREE.Vector3 = new THREE.Vect
     ],
   );
 
+  // Lightweight far-distance pine silhouette (~80% fewer triangles) for segments > 200 m away.
+  const pineFarGeometry = buildEvergreenSpecies(
+    9013,
+    { rTop: 0.14, rBot: 0.42, height: 11.5, leanX: 0, leanZ: 0, color: '#1b1613' },
+    [
+      { r: 3.1, h: 4.8, y: 4.6, lobes: 4, droop: 0.1, tip: '#18362e', core: '#091812' },
+      { r: 2.25, h: 4.6, y: 8.6, lobes: 4, droop: 0.08, tip: '#1d4036', core: '#0b1e17' },
+      { r: 1.3, h: 4.2, y: 12.2, lobes: 3, droop: 0.05, tip: '#244c40', core: '#0e241c' },
+    ],
+  );
+
   // Organic multi-lobed roadside fern/shrub cluster with baked bottom-to-top AO
   const bushRand = createRng(5501);
   const bushParts: Array<{ geometry: THREE.BufferGeometry; color: THREE.Color }> = [];
@@ -488,6 +500,7 @@ export function createSharedForestAssets(moonDir: THREE.Vector3 = new THREE.Vect
     pineBGeometry,
     pineCGeometry,
     pineDGeometry,
+    pineFarGeometry,
     bushGeometry,
     rockGeometry,
     treeMaterial,
@@ -501,6 +514,7 @@ export function createSharedForestAssets(moonDir: THREE.Vector3 = new THREE.Vect
       pineBGeometry.dispose();
       pineCGeometry.dispose();
       pineDGeometry.dispose();
+      pineFarGeometry.dispose();
       bushGeometry.dispose();
       rockGeometry.dispose();
       treeMaterial.dispose();

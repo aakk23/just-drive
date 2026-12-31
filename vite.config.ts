@@ -6,6 +6,17 @@ export default defineConfig({
   plugins: [react(), wasm()],
   build: {
     target: 'esnext',
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: 'three-vendor', test: /node_modules[\\/]three[\\/]/ },
+            { name: 'supabase-vendor', test: /node_modules[\\/]@supabase[\\/]/ },
+            { name: 'react-vendor', test: /node_modules[\\/](react|react-dom|zustand)[\\/]/ },
+          ],
+        },
+      },
+    },
   },
   optimizeDeps: {
     exclude: ['@dimforge/rapier3d'],

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import {
   DEFAULT_PLAYER_CAR_COLOR,
   PLAYER_CAR_COLOR_MAP,
@@ -37,7 +38,7 @@ export interface LoadedGlbVehicle {
   dispose(): void;
 }
 
-const DEFAULT_MODEL_URL = '/models/porsche_718.glb';
+const DEFAULT_MODEL_URL = '/models/porsche_718.v2.glb';
 const TARGET_VEHICLE_LENGTH_M = 4.45;
 const EQUILIBRIUM_GROUND_OFFSET_M = -0.61; // Matches VehicleConfig equilibrium rayLength (tire bottom touches road).
 
@@ -134,23 +135,27 @@ function createRecoloredCarPaintTexture(
 export async function loadOptionalGlbVehicle(
   url: string = DEFAULT_MODEL_URL,
 ): Promise<LoadedGlbVehicle | null> {
-  // Fast HEAD probe avoids GLTFLoader JSON-parse error noise on SPA index.html fallbacks.
+  // Single GET fetch avoids an extra HEAD round-trip while still skipping SPA HTML fallbacks.
+  let buffer: ArrayBuffer;
   try {
-    const probe = await fetch(url, { method: 'HEAD' });
-    if (!probe.ok) {
+    const res = await fetch(url);
+    if (!res.ok) {
       return null;
     }
-    const contentType = (probe.headers.get('content-type') ?? '').toLowerCase();
+    const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
     if (contentType.includes('text/html')) {
       return null;
     }
+    buffer = await res.arrayBuffer();
   } catch {
     return null;
   }
 
   const loader = new GLTFLoader();
+  loader.setMeshoptDecoder(MeshoptDecoder);
   try {
-    const gltf = await loader.loadAsync(url);
+    await MeshoptDecoder.ready;
+    const gltf = await loader.parseAsync(buffer, '');
     const model = gltf.scene;
     const wrapper = new THREE.Group();
 

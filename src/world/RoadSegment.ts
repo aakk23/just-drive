@@ -39,6 +39,8 @@ export class RoadSegment {
 
   private readonly ownedGeometries: THREE.BufferGeometry[] = [];
   private readonly dynamicObjects: THREE.Object3D[] = [];
+  private readonly pineInstances: Array<{ mesh: THREE.InstancedMesh; nearGeo: THREE.BufferGeometry }> = [];
+  private isFarLod = false;
   private readonly emptyGeo = new THREE.BufferGeometry();
 
   private readonly roadAssets: SharedRoadAssets;
@@ -133,12 +135,14 @@ export class RoadSegment {
       forestData.pineAMatrices,
       forestData.pineAColors,
       true,
+      true,
     );
     this.addInstanced(
       this.forestAssets.pineBGeometry,
       this.forestAssets.treeMaterial,
       forestData.pineBMatrices,
       forestData.pineBColors,
+      true,
       true,
     );
     this.addInstanced(
@@ -147,12 +151,14 @@ export class RoadSegment {
       forestData.pineCMatrices,
       forestData.pineCColors,
       true,
+      true,
     );
     this.addInstanced(
       this.forestAssets.pineDGeometry,
       this.forestAssets.treeMaterial,
       forestData.pineDMatrices,
       forestData.pineDColors,
+      true,
       true,
     );
     this.addInstanced(
@@ -165,6 +171,16 @@ export class RoadSegment {
       this.forestAssets.rockMaterial,
       forestData.rockMatrices,
     );
+  }
+
+  /** Swaps pine meshes to simplified silhouettes on far segments (>200 m away) to cut GPU tris. */
+  setFarLod(far: boolean): void {
+    if (this.isFarLod === far) return;
+    this.isFarLod = far;
+    for (const p of this.pineInstances) {
+      p.mesh.geometry = far ? this.forestAssets.pineFarGeometry : p.nearGeo;
+      p.mesh.castShadow = !far;
+    }
   }
 
   translateBy(dx: number, dy: number, dz: number): void {
@@ -192,6 +208,8 @@ export class RoadSegment {
       }
     }
     this.dynamicObjects.length = 0;
+    this.pineInstances.length = 0;
+    this.isFarLod = false;
 
     for (const geo of this.ownedGeometries) {
       geo.dispose();
@@ -211,6 +229,7 @@ export class RoadSegment {
     matrices: THREE.Matrix4[],
     colors?: THREE.Color[],
     castShadow = false,
+    isPine = false,
   ): void {
     if (matrices.length === 0) {
       return;
@@ -232,6 +251,9 @@ export class RoadSegment {
     inst.computeBoundingSphere();
     this.group.add(inst);
     this.dynamicObjects.push(inst);
+    if (isPine) {
+      this.pineInstances.push({ mesh: inst, nearGeo: geometry });
+    }
   }
 
   private trackGeo<T extends THREE.BufferGeometry>(geo: T): T {

@@ -18,8 +18,7 @@ export interface AsphaltTextureSet {
  * - Real tangent-space normalMap computed from the aggregate heightfield via Sobel filter.
  * - Subtle sealed hairline cracks, weathered longitudinal wear bands, and satin tire tracks.
  */
-export function createAsphaltTextures(): AsphaltTextureSet {
-  const size = 1024;
+export function createAsphaltTextures(size = 1024): AsphaltTextureSet {
   const height = new Float32Array(size * size);
 
   const colorCanvas = document.createElement('canvas');

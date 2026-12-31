@@ -54,7 +54,9 @@ export class SceneManager {
   private activeMoonDir = MOON_DIR.clone();
 
   private readonly nightSky: NightSky;
-  private readonly cityValley: CityValley;
+  private cityValley: CityValley | null = null;
+  private mirrorFrameSkip = 1;
+  private mirrorFrameCounter = 0;
   private readonly hemi: THREE.HemisphereLight;
   private readonly moonKey: THREE.DirectionalLight;
   private readonly normalFogColor = new THREE.Color('#0d1729');
@@ -104,7 +106,8 @@ export class SceneManager {
 
     this.scene.add(this.worldGroup);
 
-    this.asphaltTextures = createAsphaltTextures();
+    const asphaltRes = isMobileViewport ? 512 : 1024;
+    this.asphaltTextures = createAsphaltTextures(asphaltRes);
     this.shoulderTexture = createShoulderTexture();
     this.mistTexture = this.createHorizontalMistBandTexture();
     this.chevronTexture = this.createChevronSignTexture();
@@ -130,10 +133,10 @@ export class SceneManager {
     }
     this.nightSky.addToScene(this.scene);
 
-    // --- Panoramic Night City Valley Overlook (Mountain Pass scenery only) ---
-    this.cityValley = new CityValley();
-    this.cityValley.setVisible(scenery === 'mountain_pass');
-    this.scene.add(this.cityValley.group);
+    // --- Panoramic Night City Valley Overlook (lazy-built only when Mountain Pass is active) ---
+    if (scenery === 'mountain_pass') {
+      this.ensureCityValley();
+    }
 
     // --- 360° Distant Pine Treeline + Two Layered Alpine Mountain Ranges ---
     // Pushed far out past the near/mid fog fade (420 / 520 / 640 m) so approaching real 3D
@@ -269,13 +272,26 @@ export class SceneManager {
     this.ridgeRingNear.visible = !isMountain;
     this.ridgeRingFar.visible = !isMountain;
     this.mistRing.visible = !isMountain;
-    this.cityValley.setVisible(isMountain);
+    if (isMountain) {
+      this.ensureCityValley().setVisible(true);
+    } else {
+      this.cityValley?.setVisible(false);
+    }
     this.worldStreamer.setScenery(scenery);
     this.trafficManager.reset();
     if (isMountain) {
       const sp = this.worldStreamer.getSpawnPoint();
-      this.cityValley.update(sp.position, sp.position, 0);
+      this.cityValley?.update(sp.position, sp.position, 0);
     }
+  }
+
+  private ensureCityValley(): CityValley {
+    if (!this.cityValley) {
+      this.cityValley = new CityValley();
+      this.cityValley.setVisible(true);
+      this.scene.add(this.cityValley.group);
+    }
+    return this.cityValley;
   }
 
   setEncounterFogFactor(factor: number): void {
@@ -338,7 +354,7 @@ export class SceneManager {
             y: pos.y - off.y,
             z: pos.z - off.z,
           };
-      this.cityValley.update(pos, logicalPos, dt, ef);
+      this.cityValley?.update(pos, logicalPos, dt, ef);
     }
     const heading = telemetry?.headingRad ?? 0;
     const speedMs = telemetry?.forwardSpeedMs ?? 0;
@@ -363,6 +379,9 @@ export class SceneManager {
     this.roadAssets.guardrailMat.needsUpdate = true;
     this.vehicleVisuals.setEnvMap(this.envTexture);
     this.trafficManager.setEnvMap(this.envTexture);
+  }
+
+  preloadTrafficModels(): void {
     void this.trafficManager.preloadModels();
   }
 
@@ -408,6 +427,8 @@ export class SceneManager {
     }
 
     this.mirrorsEnabled = preset.mirrorsEnabled;
+    this.mirrorFrameSkip = preset.mirrorFrameSkip;
+    this.worldStreamer.setWindowSize(preset.segmentsAhead, preset.segmentsBehind);
     if (preset.mirrorsEnabled) {
       if (this.mirrorRT.width !== preset.mirrorWidth || this.mirrorRT.height !== preset.mirrorHeight) {
         this.mirrorRT.setSize(preset.mirrorWidth, preset.mirrorHeight);
@@ -428,6 +449,10 @@ export class SceneManager {
   /** Renders the rear highway/traffic into the shared Porsche interior mirror render target. */
   updateMirrors(renderer: THREE.WebGLRenderer): void {
     if (!this.mirrorsEnabled) {
+      return;
+    }
+    this.mirrorFrameCounter += 1;
+    if (this.mirrorFrameSkip > 1 && this.mirrorFrameCounter % this.mirrorFrameSkip !== 0) {
       return;
     }
     const carRoot = this.vehicleVisuals.root;
@@ -528,7 +553,8 @@ export class SceneManager {
     this.mistTexture.dispose();
     this.chevronTexture.dispose();
     this.rockCliffTexture.dispose();
-    this.cityValley.dispose();
+    this.cityValley?.dispose();
+    this.cityValley = null;
     this.nightSky.dispose();
     this.mirrorRT.dispose();
     this.envTexture?.dispose();

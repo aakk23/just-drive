@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import {
   createHeadlightCoronaTexture,
   createHeadlightGlowTexture,
@@ -115,7 +116,7 @@ export function applyTrafficPaintMaterial(
 
 const TRAFFIC_MODEL_SPECS: readonly TrafficModelSpec[] = [
   {
-    url: '/models/golf_mk1.glb',
+    url: '/models/golf_mk1.v2.glb',
     rotY: Math.PI, // Measured in scene space: +Z forward (HeadLight at z=+0.018, TailLight at z=-0.017)
     targetLengthM: 3.85,
     frontZ: -1.89,
@@ -126,7 +127,7 @@ const TRAFFIC_MODEL_SPECS: readonly TrafficModelSpec[] = [
     rearLightHalfX: 0.51,
   },
   {
-    url: '/models/golf_mk4.glb',
+    url: '/models/golf_mk4.v2.glb',
     rotY: Math.PI, // Measured in scene space (after group1 transform): +Z forward (grille at z=+0.020, rear at z=-0.018)
     targetLengthM: 4.18,
     frontZ: -2.06,
@@ -295,15 +296,19 @@ export class TrafficManager {
     if (this.loadStarted || this.disposed || typeof fetch === 'undefined') return;
     this.loadStarted = true;
     const loader = new GLTFLoader();
+    loader.setMeshoptDecoder(MeshoptDecoder);
+    await MeshoptDecoder.ready;
 
     for (const spec of TRAFFIC_MODEL_SPECS) {
       try {
-        const probe = await fetch(spec.url, { method: 'HEAD' });
-        if (!probe.ok) continue;
-        const ct = (probe.headers.get('content-type') ?? '').toLowerCase();
+        // Single GET avoids redundant HEAD round-trip while rejecting SPA HTML fallbacks.
+        const res = await fetch(spec.url);
+        if (!res.ok) continue;
+        const ct = (res.headers.get('content-type') ?? '').toLowerCase();
         if (ct.includes('text/html')) continue;
+        const buffer = await res.arrayBuffer();
 
-        const gltf = await loader.loadAsync(spec.url);
+        const gltf = await loader.parseAsync(buffer, '');
         if (this.disposed) return;
 
         const model = gltf.scene;

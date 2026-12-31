@@ -60,7 +60,6 @@ interface GameUiState {
   statusMessage: string | null;
   contextRecoveryTimedOut: boolean;
   diagnosticsOpen: boolean;
-  audioOpen: boolean;
   statsOpen: boolean;
   statsTab: HubTabId;
   started: boolean;
@@ -91,7 +90,6 @@ interface GameUiState {
   setRendererState: (status: RendererStatus, message: string | null) => void;
   setContextRecoveryTimedOut: (timedOut: boolean) => void;
   toggleDiagnostics: () => void;
-  toggleAudioPanel: () => void;
   toggleStatsMenu: () => void;
   setStatsOpen: (open: boolean) => void;
   setStatsTab: (tab: HubTabId) => void;
@@ -133,7 +131,6 @@ export const useGameStore = create<GameUiState>((set) => ({
   statusMessage: null,
   contextRecoveryTimedOut: false,
   diagnosticsOpen: false, // Closed by default so the cockpit highway view stays minimal & cinematic
-  audioOpen: false,
   statsOpen: false,
   statsTab: 'overview',
   started: false,
@@ -175,7 +172,6 @@ export const useGameStore = create<GameUiState>((set) => ({
     }),
   setContextRecoveryTimedOut: (contextRecoveryTimedOut) => set({ contextRecoveryTimedOut }),
   toggleDiagnostics: () => set((state) => ({ diagnosticsOpen: !state.diagnosticsOpen })),
-  toggleAudioPanel: () => set((state) => ({ audioOpen: !state.audioOpen })),
   toggleStatsMenu: () => set((state) => ({ statsOpen: !state.statsOpen })),
   setStatsOpen: (statsOpen) => set({ statsOpen }),
   setStatsTab: (statsTab) => set({ statsTab }),

@@ -137,6 +137,17 @@ export class GameEngine {
         if (!this.disposed) {
           this.diagnostics.physics.vehicleVisualMode =
             this.sceneManager.vehicleVisuals.getVisualMode();
+          // Defer traffic GLB downloads until hero vehicle finishes so critical assets win bandwidth.
+          const startTraffic = () => {
+            if (!this.disposed) {
+              this.sceneManager.preloadTrafficModels();
+            }
+          };
+          if (typeof window.requestIdleCallback === 'function') {
+            window.requestIdleCallback(startTraffic, { timeout: 2500 });
+          } else {
+            window.setTimeout(startTraffic, 600);
+          }
         }
       });
     }

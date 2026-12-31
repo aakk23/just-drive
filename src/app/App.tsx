@@ -1,32 +1,78 @@
-import { useEffect, useRef } from 'react';
+import { Suspense, lazy, useEffect, useRef } from 'react';
 import { AuthProvider, useAuth } from '../auth/AuthProvider.tsx';
 import { GameEngine } from '../engine/GameEngine.ts';
 import { useGameStore } from '../state/gameStore.ts';
-import { AccountMenu } from '../ui/auth/AccountMenu.tsx';
-import { CreateAccountDialog } from '../ui/auth/CreateAccountDialog.tsx';
-import { GuestMigrationDialog } from '../ui/auth/GuestMigrationDialog.tsx';
-import { LoginDialog } from '../ui/auth/LoginDialog.tsx';
-import { ProfileSetupDialog } from '../ui/auth/ProfileSetupDialog.tsx';
 import { AchievementToast } from '../ui/AchievementToast.tsx';
-import { LeaderboardTab } from '../ui/LeaderboardTab.tsx';
-import { StatsDialog } from '../ui/StatsDialog.tsx';
 import { ContextFallback } from '../ui/ContextFallback.tsx';
-import { DiagnosticsOverlay } from '../ui/DiagnosticsOverlay.tsx';
 import { HUD } from '../ui/HUD.tsx';
 import { OrientationOverlay } from '../ui/OrientationOverlay.tsx';
-import { PauseMenu } from '../ui/PauseMenu.tsx';
 import { StartMenu } from '../ui/StartMenu.tsx';
 import { TouchControls } from '../ui/TouchControls.tsx';
 
-function StatsHubConnector({ engineRef }: { engineRef: React.RefObject<GameEngine | null> }) {
-  const { equipCosmeticRemote } = useAuth();
+// Lazy-load secondary overlays & auth/hub dialogs so first paint stays minimal.
+const PauseMenu = lazy(() =>
+  import('../ui/PauseMenu.tsx').then((m) => ({ default: m.PauseMenu })),
+);
+const DiagnosticsOverlay = lazy(() =>
+  import('../ui/DiagnosticsOverlay.tsx').then((m) => ({ default: m.DiagnosticsOverlay })),
+);
+const LoginDialog = lazy(() =>
+  import('../ui/auth/LoginDialog.tsx').then((m) => ({ default: m.LoginDialog })),
+);
+const CreateAccountDialog = lazy(() =>
+  import('../ui/auth/CreateAccountDialog.tsx').then((m) => ({ default: m.CreateAccountDialog })),
+);
+const ProfileSetupDialog = lazy(() =>
+  import('../ui/auth/ProfileSetupDialog.tsx').then((m) => ({ default: m.ProfileSetupDialog })),
+);
+const AccountMenu = lazy(() =>
+  import('../ui/auth/AccountMenu.tsx').then((m) => ({ default: m.AccountMenu })),
+);
+const GuestMigrationDialog = lazy(() =>
+  import('../ui/auth/GuestMigrationDialog.tsx').then((m) => ({ default: m.GuestMigrationDialog })),
+);
+const StatsDialog = lazy(() =>
+  import('../ui/StatsDialog.tsx').then((m) => ({ default: m.StatsDialog })),
+);
+const LeaderboardTab = lazy(() =>
+  import('../ui/LeaderboardTab.tsx').then((m) => ({ default: m.LeaderboardTab })),
+);
+
+function LazyOverlays({ engineRef }: { engineRef: React.RefObject<GameEngine | null> }) {
+  const paused = useGameStore((s) => s.paused);
+  const diagnosticsOpen = useGameStore((s) => s.diagnosticsOpen);
+  const statsOpen = useGameStore((s) => s.statsOpen);
+  const {
+    loginOpen,
+    createAccountOpen,
+    onboardingOpen,
+    accountMenuOpen,
+    migrationPrompt,
+    equipCosmeticRemote,
+  } = useAuth();
+
   return (
-    <StatsDialog
-      engineRef={engineRef}
-      leaderboardSlot={<LeaderboardTab />}
-      onEquipTitle={(id) => void equipCosmeticRemote('title', id).catch(() => {})}
-      onEquipEmblem={(id) => void equipCosmeticRemote('emblem', id).catch(() => {})}
-    />
+    <Suspense fallback={null}>
+      {paused && <PauseMenu engineRef={engineRef} />}
+      {diagnosticsOpen && <DiagnosticsOverlay engineRef={engineRef} />}
+      {loginOpen && <LoginDialog />}
+      {createAccountOpen && <CreateAccountDialog />}
+      {onboardingOpen && <ProfileSetupDialog />}
+      {accountMenuOpen && <AccountMenu />}
+      {migrationPrompt && <GuestMigrationDialog />}
+      {statsOpen && (
+        <StatsDialog
+          engineRef={engineRef}
+          leaderboardSlot={
+            <Suspense fallback={<div className="award-empty">Loading rankings…</div>}>
+              <LeaderboardTab />
+            </Suspense>
+          }
+          onEquipTitle={(id) => void equipCosmeticRemote('title', id).catch(() => {})}
+          onEquipEmblem={(id) => void equipCosmeticRemote('emblem', id).catch(() => {})}
+        />
+      )}
+    </Suspense>
   );
 }
 
@@ -94,17 +140,10 @@ export function App() {
         <canvas ref={canvasRef} className="render-canvas" data-testid="render-canvas" />
         <StartMenu engineRef={engineRef} />
         <HUD engineRef={engineRef} />
-        <DiagnosticsOverlay engineRef={engineRef} />
         <TouchControls engineRef={engineRef} />
-        <PauseMenu engineRef={engineRef} />
         <OrientationOverlay />
         <ContextFallback />
-        <LoginDialog />
-        <CreateAccountDialog />
-        <ProfileSetupDialog />
-        <AccountMenu />
-        <GuestMigrationDialog />
-        <StatsHubConnector engineRef={engineRef} />
+        <LazyOverlays engineRef={engineRef} />
         <AchievementToast engineRef={engineRef} />
       </main>
     </AuthProvider>
