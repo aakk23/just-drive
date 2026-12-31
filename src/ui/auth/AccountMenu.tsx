@@ -102,81 +102,84 @@ export function AccountMenu() {
       data-testid="account-menu"
     >
       <div className="bento-tile auth-card">
-        <header className="auth-head">
-          <div>
+        <header className="auth-profile-head">
+          <div className="auth-head auth-head-center">
             <span className="bento-kicker">Driver Profile</span>
-            {!nickEditing ? (
-              <div className="auth-name-row">
-                <h2 className="auth-display-name" data-testid="account-nickname-display">
-                  {displayLabel}
-                </h2>
-                <button
-                  type="button"
-                  className="auth-icon-btn"
-                  onClick={() => {
-                    setNickInput(nickname ?? '');
-                    setError(null);
-                    setNickEditing(true);
-                  }}
-                  aria-label="Edit nickname"
-                  title="Edit nickname"
-                  data-testid="account-edit-nickname"
-                >
-                  <PenIcon size={14} />
-                </button>
-              </div>
-            ) : (
-              <form className="auth-nick-form auth-nick-form-inline" onSubmit={(e) => void handleSaveNickname(e)}>
-                <input
-                  type="text"
-                  maxLength={MAX_NICKNAME_LEN}
-                  placeholder="Choose nickname"
-                  value={nickInput}
-                  onChange={(e) => setNickInput(e.target.value)}
-                  disabled={busy}
-                  data-testid="account-nickname-input"
-                  autoFocus
-                />
-                <button
-                  type="submit"
-                  className="auth-btn-accent auth-btn-sm"
-                  disabled={busy}
-                  data-testid="account-nickname-save"
-                >
-                  Save
-                </button>
-                <button
-                  type="button"
-                  className="auth-btn-ghost auth-btn-sm"
-                  onClick={() => {
-                    setNickEditing(false);
-                    setError(null);
-                  }}
-                  disabled={busy}
-                >
-                  Cancel
-                </button>
-              </form>
-            )}
-            {masked && (
-              <p className="auth-masked-email" data-testid="account-email-masked">
-                {masked}
-              </p>
-            )}
+            <button
+              type="button"
+              className="setup-close-btn auth-head-close"
+              onClick={() => {
+                setConfirmDelete(false);
+                setNickEditing(false);
+                setError(null);
+                closeAccountMenu();
+              }}
+              aria-label="Close"
+            >
+              <CloseIcon size={15} />
+            </button>
           </div>
-          <button
-            type="button"
-            className="setup-close-btn"
-            onClick={() => {
-              setConfirmDelete(false);
-              setNickEditing(false);
-              setError(null);
-              closeAccountMenu();
-            }}
-            aria-label="Close"
-          >
-            <CloseIcon size={15} />
-          </button>
+          {!nickEditing ? (
+            <div className="auth-name-row">
+              <h2 className="auth-display-name" data-testid="account-nickname-display">
+                {displayLabel}
+              </h2>
+              <button
+                type="button"
+                className="auth-icon-btn"
+                onClick={() => {
+                  setNickInput(nickname ?? '');
+                  setError(null);
+                  setNickEditing(true);
+                }}
+                aria-label="Edit nickname"
+                title="Edit nickname"
+                data-testid="account-edit-nickname"
+              >
+                <PenIcon size={13} />
+              </button>
+            </div>
+          ) : (
+            <form
+              className="auth-nick-form auth-nick-form-inline"
+              onSubmit={(e) => void handleSaveNickname(e)}
+            >
+              <input
+                type="text"
+                maxLength={MAX_NICKNAME_LEN}
+                placeholder="Choose nickname"
+                value={nickInput}
+                onChange={(e) => setNickInput(e.target.value)}
+                disabled={busy}
+                data-testid="account-nickname-input"
+                autoFocus
+              />
+              <button
+                type="submit"
+                className="auth-btn-accent auth-btn-sm"
+                disabled={busy}
+                data-testid="account-nickname-save"
+              >
+                Save
+              </button>
+              <button
+                type="button"
+                className="auth-btn-ghost auth-btn-sm"
+                onClick={() => {
+                  setNickEditing(false);
+                  setError(null);
+                }}
+                disabled={busy}
+              >
+                Cancel
+              </button>
+            </form>
+          )}
+          {masked && (
+            <p className="auth-masked-email" data-testid="account-email-masked">
+              {masked}
+            </p>
+          )}
         </header>
 
         <div className="jd-lightbar-line auth-lightbar-left" aria-hidden="true" />
