@@ -8,6 +8,7 @@ import { formatBytesMb } from '../updater/updateManifest.ts';
  */
 export function AndroidUpdateDialog() {
   const started = useGameStore((s) => s.started);
+  const assetsReady = useGameStore((s) => s.assetsReady);
   const supported = useAndroidUpdaterStore((s) => s.supported);
   const modalOpen = useAndroidUpdaterStore((s) => s.modalOpen);
   const installed = useAndroidUpdaterStore((s) => s.installed);
@@ -22,7 +23,7 @@ export function AndroidUpdateDialog() {
   const openPermissionSettings = useAndroidUpdaterStore((s) => s.openPermissionSettings);
   const dismissLater = useAndroidUpdaterStore((s) => s.dismissLater);
 
-  if (!supported || !modalOpen || !manifest) {
+  if (!supported || !modalOpen || !manifest || !assetsReady) {
     return null;
   }
   // Never interrupt an active driving session with an optional update prompt.
@@ -36,13 +37,13 @@ export function AndroidUpdateDialog() {
 
   return (
     <div
-      className="auth-modal-backdrop"
+      className="auth-backdrop"
       role="dialog"
       aria-modal="true"
       aria-label="Just Drive Update"
       data-testid="android-update-dialog"
     >
-      <div className="auth-modal-card update-dialog-card">
+      <div className="bento-tile auth-card auth-poster-card update-dialog-card">
         <div className="update-dialog-head">
           <span className="bento-kicker">
             {mandatory ? 'Required Update' : 'Update Available'}
@@ -126,7 +127,7 @@ export function AndroidUpdateDialog() {
           {(status === 'available' || status === 'error') && (
             <button
               type="button"
-              className="auth-primary-btn"
+              className="auth-btn-accent"
               onClick={() => void startDownload()}
             >
               {status === 'error' ? 'Retry Update' : 'Update Now'}
@@ -136,7 +137,7 @@ export function AndroidUpdateDialog() {
           {status === 'downloading' && (
             <button
               type="button"
-              className="auth-secondary-btn"
+              className="auth-btn-ghost"
               onClick={() => void cancelDownload()}
             >
               Cancel Download
@@ -146,7 +147,7 @@ export function AndroidUpdateDialog() {
           {(status === 'ready_to_install' || status === 'installer_launched') && (
             <button
               type="button"
-              className="auth-primary-btn"
+              className="auth-btn-accent"
               onClick={() => void installReadyApk()}
             >
               Install Update
@@ -157,14 +158,14 @@ export function AndroidUpdateDialog() {
             <>
               <button
                 type="button"
-                className="auth-primary-btn"
+                className="auth-btn-accent"
                 onClick={() => void openPermissionSettings()}
               >
                 Open Settings
               </button>
               <button
                 type="button"
-                className="auth-secondary-btn"
+                className="auth-btn-ghost"
                 onClick={() => void installReadyApk()}
               >
                 Install Update
@@ -173,7 +174,7 @@ export function AndroidUpdateDialog() {
           )}
 
           {!mandatory && status !== 'downloading' && status !== 'verifying' && (
-            <button type="button" className="auth-secondary-btn" onClick={dismissLater}>
+            <button type="button" className="auth-btn-ghost" onClick={dismissLater}>
               Later
             </button>
           )}
