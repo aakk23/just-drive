@@ -1,6 +1,35 @@
 import { DEFAULT_SCENERY, type SceneryId } from '../world/types.ts';
 
 export type GraphicsPresetId = 'high' | 'balanced' | 'low';
+export type TrafficDensityId = 'off' | 'rare' | 'moderate' | 'heavy';
+
+export interface TrafficDensityConfig {
+  id: TrafficDensityId;
+  label: string;
+  maxVehicles: number;
+  minSpawnGapS: number;
+  maxSpawnGapS: number;
+}
+
+export const TRAFFIC_DENSITY_ORDER: readonly TrafficDensityId[] = [
+  'off',
+  'rare',
+  'moderate',
+  'heavy',
+];
+
+export const TRAFFIC_DENSITY_PRESETS: Record<TrafficDensityId, TrafficDensityConfig> = {
+  off: { id: 'off', label: 'Off', maxVehicles: 0, minSpawnGapS: 9999, maxSpawnGapS: 9999 },
+  rare: { id: 'rare', label: 'Rare', maxVehicles: 3, minSpawnGapS: 240, maxSpawnGapS: 480 },
+  moderate: {
+    id: 'moderate',
+    label: 'Moderate',
+    maxVehicles: 6,
+    minSpawnGapS: 130,
+    maxSpawnGapS: 240,
+  },
+  heavy: { id: 'heavy', label: 'Heavy', maxVehicles: 10, minSpawnGapS: 75, maxSpawnGapS: 140 },
+};
 
 export interface GraphicsPresetConfig {
   id: GraphicsPresetId;
@@ -63,6 +92,7 @@ export interface UserSettings {
   graphicsPreset: GraphicsPresetId;
   tiltSteeringEnabled: boolean;
   scenery: SceneryId;
+  trafficDensity: TrafficDensityId;
 }
 
 function getDefaultStorage(): StorageLike | null {
@@ -88,6 +118,7 @@ export function loadUserSettings(storage: StorageLike | null = getDefaultStorage
     graphicsPreset: getDefaultGraphicsPreset(),
     tiltSteeringEnabled: false,
     scenery: DEFAULT_SCENERY,
+    trafficDensity: 'rare',
   };
   if (!storage) {
     return fallback;
@@ -104,10 +135,18 @@ export function loadUserSettings(storage: StorageLike | null = getDefaultStorage
         : fallback.graphicsPreset;
     const scenery: SceneryId =
       parsed.scenery === 'mountain_pass' ? 'mountain_pass' : 'forest';
+    const trafficDensity: TrafficDensityId =
+      parsed.trafficDensity === 'off' ||
+      parsed.trafficDensity === 'rare' ||
+      parsed.trafficDensity === 'moderate' ||
+      parsed.trafficDensity === 'heavy'
+        ? parsed.trafficDensity
+        : 'rare';
     return {
       graphicsPreset: preset,
       tiltSteeringEnabled: Boolean(parsed.tiltSteeringEnabled),
       scenery,
+      trafficDensity,
     };
   } catch {
     return fallback;
@@ -129,4 +168,9 @@ export function saveUserSettings(
 export function getNextGraphicsPreset(current: GraphicsPresetId): GraphicsPresetId {
   const idx = GRAPHICS_PRESET_ORDER.indexOf(current);
   return GRAPHICS_PRESET_ORDER[(idx + 1) % GRAPHICS_PRESET_ORDER.length]!;
+}
+
+export function getNextTrafficDensity(current: TrafficDensityId): TrafficDensityId {
+  const idx = TRAFFIC_DENSITY_ORDER.indexOf(current);
+  return TRAFFIC_DENSITY_ORDER[(idx + 1) % TRAFFIC_DENSITY_ORDER.length]!;
 }

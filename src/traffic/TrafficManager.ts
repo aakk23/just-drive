@@ -6,6 +6,10 @@ import {
   createTaillightHaloTexture,
 } from '../environment/ProceduralTextures.ts';
 import type { VehiclePassEvent } from '../audio/types.ts';
+import {
+  TRAFFIC_DENSITY_PRESETS,
+  type TrafficDensityId,
+} from '../state/graphicsSettings.ts';
 import { createSeededRandom, type RoadSpline } from '../world/RoadSpline.ts';
 import type { OriginRebaser } from '../world/OriginRebaser.ts';
 import {
@@ -88,9 +92,6 @@ const TRAFFIC_MODEL_SPECS: readonly TrafficModelSpec[] = [
   },
 ];
 
-const MAX_TRAFFIC_VEHICLES = 3; // PRD §5.5: rare ambient encounters (0–3 visible)
-const MIN_SPAWN_GAP_S = 240;
-const MAX_SPAWN_GAP_S = 480;
 const DESPAWN_BEHIND_M = 360;
 const DESPAWN_AHEAD_M = 1300;
 const TRAFFIC_BODY_CENTER_OFFSET_Y = 0.66;
@@ -148,6 +149,7 @@ export class TrafficManager {
   private readonly frameCache = new Map<number, RoadFrame[]>();
   private nextId = 1;
   private nextSpawnAheadS = 260;
+  private density: TrafficDensityId = 'rare';
 
   constructor(
     spline: RoadSpline,
@@ -383,8 +385,32 @@ export class TrafficManager {
     return anyNewImpact;
   }
 
+  getDensity(): TrafficDensityId {
+    return this.density;
+  }
+
+  setDensity(density: TrafficDensityId): void {
+    const prev = TRAFFIC_DENSITY_PRESETS[this.density];
+    this.density = density;
+    const cfg = TRAFFIC_DENSITY_PRESETS[density];
+    if (cfg.maxVehicles === 0) {
+      this.reset();
+      return;
+    }
+    // Trim excess vehicles immediately when lowering density.
+    while (this.active.length > cfg.maxVehicles) {
+      const removed = this.active.pop()!;
+      this.group.remove(removed.mesh);
+    }
+    // Tighten upcoming spawn gap immediately when increasing density.
+    if (cfg.maxVehicles > prev.maxVehicles) {
+      this.nextSpawnAheadS = Math.min(this.nextSpawnAheadS, cfg.minSpawnGapS);
+    }
+  }
+
   update(dt: number, playerSegmentIndex: number, playerLocalPos: Vec3): void {
     const playerApproxS = playerSegmentIndex * SEGMENT_LENGTH_M + 80;
+    const cfg = TRAFFIC_DENSITY_PRESETS[this.density];
 
     for (let i = this.active.length - 1; i >= 0; i -= 1) {
       const entry = this.active[i]!;
@@ -404,7 +430,7 @@ export class TrafficManager {
       }
     }
 
-    if (this.active.length < MAX_TRAFFIC_VEHICLES && playerApproxS + 520 >= this.nextSpawnAheadS) {
+    if (this.active.length < cfg.maxVehicles && playerApproxS + 520 >= this.nextSpawnAheadS) {
       const direction: 1 | -1 = this.rand() < 0.62 ? -1 : 1;
       const laneOffset = direction === -1 ? -LANE_WIDTH_M * 0.5 : LANE_WIDTH_M * 0.5;
       const isMountain = this.spline.getScenery() === 'mountain_pass';
@@ -415,7 +441,10 @@ export class TrafficManager {
         : direction === -1
           ? 20 + this.rand() * 8
           : 21 + this.rand() * 5;
-      const spawnS = Math.max(playerApproxS + 460, this.nextSpawnAheadS);
+      const spawnS = Math.max(
+        playerApproxS + (cfg.maxVehicles > 3 ? 280 : 460),
+        this.nextSpawnAheadS,
+      );
 
       const state: TrafficVehicleState = {
         id: this.nextId++,
@@ -437,7 +466,8 @@ export class TrafficManager {
         passCooldownS: 0,
       });
 
-      this.nextSpawnAheadS = spawnS + MIN_SPAWN_GAP_S + this.rand() * (MAX_SPAWN_GAP_S - MIN_SPAWN_GAP_S);
+      this.nextSpawnAheadS =
+        spawnS + cfg.minSpawnGapS + this.rand() * (cfg.maxSpawnGapS - cfg.minSpawnGapS);
     }
 
     void playerLocalPos;

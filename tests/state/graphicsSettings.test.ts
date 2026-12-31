@@ -3,6 +3,7 @@ import {
   GRAPHICS_PRESETS,
   SETTINGS_STORAGE_KEY,
   getNextGraphicsPreset,
+  getNextTrafficDensity,
   loadUserSettings,
   saveUserSettings,
   type StorageLike,
@@ -37,20 +38,36 @@ describe('graphicsSettings presets & persistence', () => {
   it('saves, reloads, and sanitizes corrupt settings', () => {
     const store = createMemoryStorage();
     saveUserSettings(
-      { graphicsPreset: 'low', tiltSteeringEnabled: true, scenery: 'mountain_pass' },
+      {
+        graphicsPreset: 'low',
+        tiltSteeringEnabled: true,
+        scenery: 'mountain_pass',
+        trafficDensity: 'heavy',
+      },
       store,
     );
     expect(loadUserSettings(store)).toEqual({
       graphicsPreset: 'low',
       tiltSteeringEnabled: true,
       scenery: 'mountain_pass',
+      trafficDensity: 'heavy',
     });
 
-    store.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ graphicsPreset: 'ultra', scenery: 'mars' }));
+    expect(getNextTrafficDensity('off')).toBe('rare');
+    expect(getNextTrafficDensity('rare')).toBe('moderate');
+    expect(getNextTrafficDensity('moderate')).toBe('heavy');
+    expect(getNextTrafficDensity('heavy')).toBe('off');
+
+    store.setItem(
+      SETTINGS_STORAGE_KEY,
+      JSON.stringify({ graphicsPreset: 'ultra', scenery: 'mars', trafficDensity: 'insane' }),
+    );
     expect(['high', 'balanced', 'low']).toContain(loadUserSettings(store).graphicsPreset);
     expect(loadUserSettings(store).scenery).toBe('forest');
+    expect(loadUserSettings(store).trafficDensity).toBe('rare');
 
     store.setItem(SETTINGS_STORAGE_KEY, '{broken');
     expect(['high', 'balanced', 'low']).toContain(loadUserSettings(store).graphicsPreset);
+    expect(loadUserSettings(store).trafficDensity).toBe('rare');
   });
 });

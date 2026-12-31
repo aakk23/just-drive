@@ -3,7 +3,12 @@ import type { AudioLayer, AudioSnapshot } from '../audio/types.ts';
 import type { GameEngine } from '../engine/GameEngine.ts';
 import { formatDistanceKm } from '../state/driveRecords.ts';
 import { useGameStore } from '../state/gameStore.ts';
-import { GRAPHICS_PRESET_ORDER, GRAPHICS_PRESETS } from '../state/graphicsSettings.ts';
+import {
+  GRAPHICS_PRESET_ORDER,
+  GRAPHICS_PRESETS,
+  TRAFFIC_DENSITY_ORDER,
+  TRAFFIC_DENSITY_PRESETS,
+} from '../state/graphicsSettings.ts';
 import type { WeatherMode } from '../weather/WeatherManager.ts';
 
 interface PauseMenuProps {
@@ -32,6 +37,7 @@ export function PauseMenu({ engineRef }: PauseMenuProps) {
   const headlightsOn = useGameStore((s) => s.headlightsOn);
   const weatherMode = useGameStore((s) => s.weatherMode);
   const graphicsPreset = useGameStore((s) => s.graphicsPreset);
+  const trafficDensity = useGameStore((s) => s.trafficDensity);
   const tiltEnabled = useGameStore((s) => s.tiltSteeringEnabled);
   const tiltMessage = useGameStore((s) => s.tiltMessage);
   const diagnosticsOpen = useGameStore((s) => s.diagnosticsOpen);
@@ -164,6 +170,23 @@ export function PauseMenu({ engineRef }: PauseMenuProps) {
                     data-testid={`pause-quality-${id}`}
                   >
                     {GRAPHICS_PRESETS[id].label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="pause-group">
+              <span className="pause-label">Traffic</span>
+              <div className="pause-seg" role="group" aria-label="Traffic density">
+                {TRAFFIC_DENSITY_ORDER.map((id) => (
+                  <button
+                    key={id}
+                    type="button"
+                    className={`pause-chip ${trafficDensity === id ? 'pause-chip-active' : ''}`}
+                    onClick={() => engine?.setTrafficDensity(id, true)}
+                    data-testid={`pause-traffic-${id}`}
+                  >
+                    {TRAFFIC_DENSITY_PRESETS[id].label}
                   </button>
                 ))}
               </div>

@@ -198,4 +198,34 @@ describe('TrafficManager (rare spline-following ambient traffic)', () => {
 
     tm.dispose();
   });
+
+  it('respects traffic density presets (off, rare, moderate, heavy)', () => {
+    const spline = new RoadSpline(20261225);
+    const rebaser = new OriginRebaser();
+    const tm = new TrafficManager(spline, rebaser, 20261225);
+
+    tm.setDensity('off');
+    for (let seg = 0; seg < 6; seg += 1) {
+      tm.update(0.1, seg, { x: 0, y: 0, z: 0 });
+    }
+    expect(tm.count).toBe(0);
+
+    tm.setDensity('heavy');
+    for (let seg = 0; seg < 24; seg += 1) {
+      for (let t = 0; t < 10; t += 1) {
+        tm.update(0.1, seg, { x: 0, y: 0, z: 0 });
+      }
+      expect(tm.count).toBeLessThanOrEqual(10);
+    }
+    expect(tm.count).toBeGreaterThan(3);
+
+    // Lowering density trims active vehicles immediately.
+    tm.setDensity('rare');
+    expect(tm.count).toBeLessThanOrEqual(3);
+
+    tm.setDensity('off');
+    expect(tm.count).toBe(0);
+
+    tm.dispose();
+  });
 });

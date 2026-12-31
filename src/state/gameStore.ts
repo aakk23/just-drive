@@ -7,6 +7,7 @@ import {
   loadUserSettings,
   saveUserSettings,
   type GraphicsPresetId,
+  type TrafficDensityId,
 } from './graphicsSettings.ts';
 import {
   applyRunProgress,
@@ -28,6 +29,7 @@ interface GameUiState {
   weatherMode: WeatherMode;
   scenery: SceneryId;
   graphicsPreset: GraphicsPresetId;
+  trafficDensity: TrafficDensityId;
   tiltSteeringEnabled: boolean;
   tiltMessage: string | null;
   records: DriveRecords;
@@ -47,6 +49,7 @@ interface GameUiState {
   setWeatherMode: (mode: WeatherMode) => void;
   setScenery: (scenery: SceneryId) => void;
   setGraphicsPreset: (preset: GraphicsPresetId) => void;
+  setTrafficDensity: (density: TrafficDensityId) => void;
   setTiltState: (enabled: boolean, message: string | null) => void;
   incrementDriveCount: () => void;
   recordDistanceProgress: (prevRunMeters: number, nextRunMeters: number) => void;
@@ -70,6 +73,7 @@ export const useGameStore = create<GameUiState>((set) => ({
   weatherMode: 'dynamic',
   scenery: initialSettings.scenery,
   graphicsPreset: initialSettings.graphicsPreset,
+  trafficDensity: initialSettings.trafficDensity,
   tiltSteeringEnabled: false, // Must be explicitly re-enabled after permission check on iOS
   tiltMessage: null,
   records: loadDriveRecords(),
@@ -104,6 +108,7 @@ export const useGameStore = create<GameUiState>((set) => ({
         graphicsPreset: state.graphicsPreset,
         tiltSteeringEnabled: state.tiltSteeringEnabled,
         scenery,
+        trafficDensity: state.trafficDensity,
       });
       return { scenery };
     }),
@@ -113,8 +118,19 @@ export const useGameStore = create<GameUiState>((set) => ({
         graphicsPreset,
         tiltSteeringEnabled: state.tiltSteeringEnabled,
         scenery: state.scenery,
+        trafficDensity: state.trafficDensity,
       });
       return { graphicsPreset };
+    }),
+  setTrafficDensity: (trafficDensity) =>
+    set((state) => {
+      saveUserSettings({
+        graphicsPreset: state.graphicsPreset,
+        tiltSteeringEnabled: state.tiltSteeringEnabled,
+        scenery: state.scenery,
+        trafficDensity,
+      });
+      return { trafficDensity };
     }),
   setTiltState: (tiltSteeringEnabled, tiltMessage) =>
     set((state) => {
@@ -122,6 +138,7 @@ export const useGameStore = create<GameUiState>((set) => ({
         graphicsPreset: state.graphicsPreset,
         tiltSteeringEnabled,
         scenery: state.scenery,
+        trafficDensity: state.trafficDensity,
       });
       return { tiltSteeringEnabled, tiltMessage };
     }),

@@ -1,5 +1,5 @@
 import type { GameEngine } from '../engine/GameEngine.ts';
-import { GRAPHICS_PRESETS } from '../state/graphicsSettings.ts';
+import { GRAPHICS_PRESETS, TRAFFIC_DENSITY_PRESETS } from '../state/graphicsSettings.ts';
 import { formatDistanceKm } from '../state/driveRecords.ts';
 import { useGameStore } from '../state/gameStore.ts';
 import { SCENERY_OPTIONS } from '../world/types.ts';
@@ -15,6 +15,7 @@ export function StartMenu({ engineRef }: StartMenuProps) {
   const weatherMode = useGameStore((s) => s.weatherMode);
   const scenery = useGameStore((s) => s.scenery);
   const graphicsPreset = useGameStore((s) => s.graphicsPreset);
+  const trafficDensity = useGameStore((s) => s.trafficDensity);
   const records = useGameStore((s) => s.records);
   const sceneryLabel =
     SCENERY_OPTIONS.find((o) => o.id === scenery)?.label.toUpperCase() ?? 'FOREST';
@@ -96,6 +97,18 @@ export function StartMenu({ engineRef }: StartMenuProps) {
             <span>Quality</span>
             <span className="start-item-value">
               {GRAPHICS_PRESETS[graphicsPreset].label.toUpperCase()}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            className="start-item"
+            onClick={() => engineRef.current?.cycleTrafficDensity()}
+            data-testid="start-btn-traffic"
+          >
+            <span>Traffic</span>
+            <span className="start-item-value">
+              {TRAFFIC_DENSITY_PRESETS[trafficDensity].label.toUpperCase()}
             </span>
           </button>
         </nav>

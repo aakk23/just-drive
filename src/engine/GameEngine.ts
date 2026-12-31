@@ -14,8 +14,10 @@ import { DEFAULT_WORLD_SEED, SCENERY_OPTIONS, type SceneryId } from '../world/ty
 import {
   GRAPHICS_PRESETS,
   getNextGraphicsPreset,
+  getNextTrafficDensity,
   loadUserSettings,
   type GraphicsPresetId,
+  type TrafficDensityId,
 } from '../state/graphicsSettings.ts';
 import { CameraManager, type CameraMode } from './CameraManager.ts';
 import { GameLoop } from './GameLoop.ts';
@@ -35,6 +37,7 @@ export interface EngineUiCallbacks {
   onWeatherModeChange: (mode: WeatherMode) => void;
   onSceneryChange: (scenery: SceneryId) => void;
   onGraphicsPresetChange: (preset: GraphicsPresetId) => void;
+  onTrafficDensityChange: (density: TrafficDensityId) => void;
   onTiltChange: (enabled: boolean, message: string | null) => void;
   onWrongWayUiChange: (visible: boolean, sinisterMessage: string | null, blackoutOpacity?: number) => void;
 }
@@ -70,12 +73,14 @@ export class GameEngine {
   private lastTelemetryMeters = 0;
   private lastRecordedRunMeters = 0;
   private graphicsPreset: GraphicsPresetId;
+  private trafficDensity: TrafficDensityId;
   private disposed = false;
 
   constructor(canvas: HTMLCanvasElement, uiCallbacks: EngineUiCallbacks) {
     this.uiCallbacks = uiCallbacks;
     const initialSettings = loadUserSettings();
     this.graphicsPreset = initialSettings.graphicsPreset;
+    this.trafficDensity = initialSettings.trafficDensity;
 
     this.renderer = new Renderer(canvas, this.diagnostics.renderer, {
       onContextLost: () => this.handleContextLost(),
@@ -88,6 +93,7 @@ export class GameEngine {
     });
 
     this.sceneManager = new SceneManager(DEFAULT_WORLD_SEED, initialSettings.scenery);
+    this.sceneManager.trafficManager.setDensity(this.trafficDensity);
     this.cameraManager = new CameraManager(this.renderer.getAspect());
 
     this.inputManager = new InputManager({
@@ -282,6 +288,23 @@ export class GameEngine {
       this.audio.playUiClick();
     }
     this.uiCallbacks.onGraphicsPresetChange(presetId);
+  }
+
+  cycleTrafficDensity(): void {
+    this.setTrafficDensity(getNextTrafficDensity(this.trafficDensity), true);
+  }
+
+  setTrafficDensity(density: TrafficDensityId, playClick = true): void {
+    if (this.trafficDensity === density) {
+      return;
+    }
+    this.trafficDensity = density;
+    this.sceneManager.trafficManager.setDensity(density);
+    if (playClick) {
+      this.audio.playUiClick();
+    }
+    this.uiCallbacks.onTrafficDensityChange(density);
+    this.updateWorldDiagnostics();
   }
 
   async toggleTiltSteering(): Promise<void> {

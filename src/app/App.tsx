@@ -32,6 +32,7 @@ export function App() {
       setWeatherMode,
       setScenery,
       setGraphicsPreset,
+      setTrafficDensity,
       setTiltState,
       setWrongWayUi,
     } = useGameStore.getState();
@@ -49,6 +50,7 @@ export function App() {
       onWeatherModeChange: (mode) => setWeatherMode(mode),
       onSceneryChange: (scenery) => setScenery(scenery),
       onGraphicsPresetChange: (preset) => setGraphicsPreset(preset),
+      onTrafficDensityChange: (density) => setTrafficDensity(density),
       onTiltChange: (enabled, msg) => setTiltState(enabled, msg),
       onWrongWayUiChange: (visible, msg, blackout) => setWrongWayUi(visible, msg, blackout),
     });
