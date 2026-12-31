@@ -135,13 +135,14 @@ export class SceneManager {
     this.cityValley.setVisible(scenery === 'mountain_pass');
     this.scene.add(this.cityValley.group);
 
-    // --- 360° Dense Distant Pine Treeline + Two Layered Alpine Mountain Ranges ---
-    // Closes visible empty vertical gaps between roadside tree trunks in every direction!
+    // --- 360° Distant Pine Treeline + Two Layered Alpine Mountain Ranges ---
+    // Pushed far out past the near/mid fog fade (420 / 520 / 640 m) so approaching real 3D
+    // roadside pines emerge naturally from FogExp2 instead of popping through a close 128 m wall!
     const treelineGeo = this.createMountainRingGeometry(
-      128,
+      420,
       144,
+      28,
       16,
-      8.5,
       1.3,
       true,
       '#060d16',
@@ -159,10 +160,10 @@ export class SceneManager {
     this.localMaterials.push(treelineMat);
 
     const ridgeNearGeo = this.createMountainRingGeometry(
-      235,
+      520,
       128,
-      34,
-      24,
+      64,
+      44,
       0.5,
       false,
       '#091220',
@@ -180,10 +181,10 @@ export class SceneManager {
     this.localMaterials.push(ridgeNearMat);
 
     const ridgeFarGeo = this.createMountainRingGeometry(
-      335,
+      640,
       128,
-      58,
-      38,
+      104,
+      68,
       2.4,
       false,
       '#0d1a2d',
@@ -200,15 +201,15 @@ export class SceneManager {
     this.localGeometries.push(ridgeFarGeo);
     this.localMaterials.push(ridgeFarMat);
 
-    // --- 360° Ground-Hugging Moonlit Forest Mist Cylinder (softens gaps behind trunks!) ---
-    const mistGeo = new THREE.CylinderGeometry(108, 108, 34, 48, 1, true);
+    // --- 360° Ground-Hugging Moonlit Forest Mist Cylinder (softly distant with fog: true!) ---
+    const mistGeo = new THREE.CylinderGeometry(390, 390, 72, 48, 1, true);
     const mistMat = new THREE.MeshBasicMaterial({
       map: this.mistTexture,
       transparent: true,
-      opacity: 0.44,
+      opacity: 0.36,
       side: THREE.BackSide,
       depthWrite: false,
-      fog: false,
+      fog: true,
     });
     this.mistRing = new THREE.Mesh(mistGeo, mistMat);
     this.mistRing.frustumCulled = false;

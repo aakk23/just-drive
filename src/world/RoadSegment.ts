@@ -227,6 +227,9 @@ export class RoadSegment {
     if (inst.instanceColor) {
       inst.instanceColor.needsUpdate = true;
     }
+    // Compute exact bounding sphere across ALL instances (not just base geometry at local 0,0,0)
+    // so whole 200 m batches of trees never frustum-pop out of view while still on screen!
+    inst.computeBoundingSphere();
     this.group.add(inst);
     this.dynamicObjects.push(inst);
   }
