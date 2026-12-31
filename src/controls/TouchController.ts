@@ -4,21 +4,31 @@ export type TouchControlAction = 'left' | 'right' | 'throttle' | 'brake' | 'boos
 
 /**
  * Multitouch-safe state tracker keyed by PointerEvent.pointerId.
- * Supports simultaneous steering + pedal presses and clean pointercancel cleanup.
+ * Supports simultaneous steering + pedal presses, compound actions (e.g. Gas + Boost slide),
+ * and clean pointercancel cleanup.
  */
 export class TouchController {
-  private readonly activePointers = new Map<number, TouchControlAction>();
+  private readonly activePointers = new Map<number, readonly TouchControlAction[]>();
   private analogSteering: number | null = null;
 
   press(pointerId: number, action: TouchControlAction): void {
-    this.activePointers.set(pointerId, action);
+    this.activePointers.set(pointerId, [action]);
+  }
+
+  /** Assigns one or more simultaneous actions to a single pointer (e.g. Gas + Boost slide). */
+  pressActions(pointerId: number, actions: readonly TouchControlAction[]): void {
+    if (actions.length === 0) {
+      this.activePointers.delete(pointerId);
+      return;
+    }
+    this.activePointers.set(pointerId, actions);
   }
 
   release(pointerId: number): void {
     this.activePointers.delete(pointerId);
   }
 
-  /** Continuous analog steering in [-1, 1] from the on-screen steering wheel, or null when idle. */
+  /** Continuous analog steering in [-1, 1] from the on-screen steering wheel/slider, or null when idle. */
   setSteering(value: number | null): void {
     if (value === null || !Number.isFinite(value)) {
       this.analogSteering = null;
@@ -43,23 +53,25 @@ export class TouchController {
     let brake = 0;
     let boost = 0;
 
-    for (const action of this.activePointers.values()) {
-      switch (action) {
-        case 'left':
-          left = 1;
-          break;
-        case 'right':
-          right = 1;
-          break;
-        case 'throttle':
-          throttle = 1;
-          break;
-        case 'brake':
-          brake = 1;
-          break;
-        case 'boost':
-          boost = 1;
-          break;
+    for (const actions of this.activePointers.values()) {
+      for (const action of actions) {
+        switch (action) {
+          case 'left':
+            left = 1;
+            break;
+          case 'right':
+            right = 1;
+            break;
+          case 'throttle':
+            throttle = 1;
+            break;
+          case 'brake':
+            brake = 1;
+            break;
+          case 'boost':
+            boost = 1;
+            break;
+        }
       }
     }
 

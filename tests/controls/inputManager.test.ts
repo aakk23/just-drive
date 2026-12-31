@@ -110,4 +110,41 @@ describe('InputManager (keyboard + multitouch abstraction)', () => {
     input.keyboard.setKey('Space', true);
     expect(input.read().boost).toBe(0);
   });
+
+  it('supports compound Gas+Boost, Gas->Boost, Gas->Brake slides, and isolated pointer cleanup', () => {
+    const input = new InputManager();
+
+    // Two-finger Gas + Boost simultaneously
+    input.touch.pressActions(1, ['throttle']);
+    input.touch.pressActions(2, ['throttle', 'boost']);
+    expect(input.read().throttle).toBe(1);
+    expect(input.read().boost).toBe(1);
+
+    // Lifting Boost finger keeps Gas alive
+    input.touch.pressActions(2, []);
+    expect(input.read().throttle).toBe(1);
+    expect(input.read().boost).toBe(0);
+
+    // Single-thumb Gas -> Boost slide keeps throttle alive while boosting
+    input.touch.pressActions(1, ['throttle', 'boost']);
+    expect(input.read().throttle).toBe(1);
+    expect(input.read().boost).toBe(1);
+
+    // Single-thumb Gas -> Brake slide cleanly drops throttle and boost
+    input.touch.pressActions(1, ['brake']);
+    expect(input.read().throttle).toBe(0);
+    expect(input.read().boost).toBe(0);
+    expect(input.read().brake).toBe(1);
+
+    // Pointer cancellation resets everything
+    input.touch.clear();
+    expect(input.touch.activeCount).toBe(0);
+    expect(input.read()).toEqual({
+      throttle: 0,
+      brake: 0,
+      steering: 0,
+      handbrake: 0,
+      boost: 0,
+    });
+  });
 });

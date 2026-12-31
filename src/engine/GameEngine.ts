@@ -217,6 +217,10 @@ export class GameEngine {
     }
   }
 
+  setTouchActions(pointerId: number, actions: readonly TouchControlAction[]): void {
+    this.inputManager.touch.pressActions(pointerId, actions);
+  }
+
   setTouchSteering(value: number | null): void {
     this.inputManager.touch.setSteering(value);
   }

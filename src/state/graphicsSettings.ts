@@ -7,6 +7,19 @@ import { DEFAULT_SCENERY, type SceneryId } from '../world/types.ts';
 
 export type GraphicsPresetId = 'high' | 'balanced' | 'low';
 export type TrafficDensityId = 'off' | 'rare' | 'moderate' | 'heavy';
+export type TouchSteeringStyle = 'wheel' | 'wheel_drag' | 'slider';
+
+export const TOUCH_STEERING_STYLE_ORDER: readonly TouchSteeringStyle[] = [
+  'wheel',
+  'wheel_drag',
+  'slider',
+];
+
+export const TOUCH_STEERING_STYLES: Record<TouchSteeringStyle, { id: TouchSteeringStyle; label: string }> = {
+  wheel: { id: 'wheel', label: 'Wheel' },
+  wheel_drag: { id: 'wheel_drag', label: 'Drag' },
+  slider: { id: 'slider', label: 'Slider' },
+};
 
 export interface TrafficDensityConfig {
   id: TrafficDensityId;
@@ -111,6 +124,7 @@ export interface UserSettings {
   scenery: SceneryId;
   trafficDensity: TrafficDensityId;
   playerCarColor: PlayerCarColorId;
+  touchSteeringStyle: TouchSteeringStyle;
 }
 
 function getDefaultStorage(): StorageLike | null {
@@ -138,6 +152,7 @@ export function loadUserSettings(storage: StorageLike | null = getDefaultStorage
     scenery: DEFAULT_SCENERY,
     trafficDensity: 'rare',
     playerCarColor: DEFAULT_PLAYER_CAR_COLOR,
+    touchSteeringStyle: 'wheel',
   };
   if (!storage) {
     return fallback;
@@ -164,12 +179,19 @@ export function loadUserSettings(storage: StorageLike | null = getDefaultStorage
     const playerCarColor: PlayerCarColorId = isPlayerCarColorId(parsed.playerCarColor)
       ? parsed.playerCarColor
       : DEFAULT_PLAYER_CAR_COLOR;
+    const touchSteeringStyle: TouchSteeringStyle =
+      parsed.touchSteeringStyle === 'wheel' ||
+      parsed.touchSteeringStyle === 'wheel_drag' ||
+      parsed.touchSteeringStyle === 'slider'
+        ? parsed.touchSteeringStyle
+        : 'wheel';
     return {
       graphicsPreset: preset,
       tiltSteeringEnabled: Boolean(parsed.tiltSteeringEnabled),
       scenery,
       trafficDensity,
       playerCarColor,
+      touchSteeringStyle,
     };
   } catch {
     return fallback;

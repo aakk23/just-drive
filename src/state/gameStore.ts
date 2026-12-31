@@ -8,6 +8,7 @@ import {
   loadUserSettings,
   saveUserSettings,
   type GraphicsPresetId,
+  type TouchSteeringStyle,
   type TrafficDensityId,
 } from './graphicsSettings.ts';
 import {
@@ -71,6 +72,7 @@ interface GameUiState {
   graphicsPreset: GraphicsPresetId;
   trafficDensity: TrafficDensityId;
   playerCarColor: PlayerCarColorId;
+  touchSteeringStyle: TouchSteeringStyle;
   tiltSteeringEnabled: boolean;
   tiltMessage: string | null;
   records: DriveRecords;
@@ -103,6 +105,7 @@ interface GameUiState {
   setGraphicsPreset: (preset: GraphicsPresetId) => void;
   setTrafficDensity: (density: TrafficDensityId) => void;
   setPlayerCarColor: (color: PlayerCarColorId) => void;
+  setTouchSteeringStyle: (style: TouchSteeringStyle) => void;
   setTiltState: (enabled: boolean, message: string | null) => void;
   incrementDriveCount: () => void;
   recordDistanceProgress: (prevRunMeters: number, nextRunMeters: number) => void;
@@ -142,6 +145,7 @@ export const useGameStore = create<GameUiState>((set) => ({
   graphicsPreset: initialSettings.graphicsPreset,
   trafficDensity: initialSettings.trafficDensity,
   playerCarColor: initialSettings.playerCarColor,
+  touchSteeringStyle: initialSettings.touchSteeringStyle,
   tiltSteeringEnabled: false, // Must be explicitly re-enabled after permission check on iOS
   tiltMessage: null,
   records: loadDriveRecords(),
@@ -202,6 +206,7 @@ export const useGameStore = create<GameUiState>((set) => ({
         scenery,
         trafficDensity: state.trafficDensity,
         playerCarColor: state.playerCarColor,
+        touchSteeringStyle: state.touchSteeringStyle,
       });
       void progressService.recordSettingPatch({ preferredMap: scenery });
       return { scenery };
@@ -214,6 +219,7 @@ export const useGameStore = create<GameUiState>((set) => ({
         scenery: state.scenery,
         trafficDensity: state.trafficDensity,
         playerCarColor: state.playerCarColor,
+        touchSteeringStyle: state.touchSteeringStyle,
       });
       void progressService.recordSettingPatch({ settings: { graphicsPreset } });
       return { graphicsPreset };
@@ -226,6 +232,7 @@ export const useGameStore = create<GameUiState>((set) => ({
         scenery: state.scenery,
         trafficDensity,
         playerCarColor: state.playerCarColor,
+        touchSteeringStyle: state.touchSteeringStyle,
       });
       void progressService.recordSettingPatch({ settings: { trafficDensity } });
       return { trafficDensity };
@@ -238,9 +245,22 @@ export const useGameStore = create<GameUiState>((set) => ({
         scenery: state.scenery,
         trafficDensity: state.trafficDensity,
         playerCarColor,
+        touchSteeringStyle: state.touchSteeringStyle,
       });
       void progressService.recordSettingPatch({ selectedVehicleColor: playerCarColor });
       return { playerCarColor };
+    }),
+  setTouchSteeringStyle: (touchSteeringStyle) =>
+    set((state) => {
+      saveUserSettings({
+        graphicsPreset: state.graphicsPreset,
+        tiltSteeringEnabled: state.tiltSteeringEnabled,
+        scenery: state.scenery,
+        trafficDensity: state.trafficDensity,
+        playerCarColor: state.playerCarColor,
+        touchSteeringStyle,
+      });
+      return { touchSteeringStyle };
     }),
   setTiltState: (tiltSteeringEnabled, tiltMessage) =>
     set((state) => {
@@ -250,6 +270,7 @@ export const useGameStore = create<GameUiState>((set) => ({
         scenery: state.scenery,
         trafficDensity: state.trafficDensity,
         playerCarColor: state.playerCarColor,
+        touchSteeringStyle: state.touchSteeringStyle,
       });
       void progressService.recordSettingPatch({ settings: { tiltSteeringEnabled } });
       return { tiltSteeringEnabled, tiltMessage };

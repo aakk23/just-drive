@@ -33,12 +33,14 @@ export function buildVersionedSettingsFromLocal(
 export function applyVersionedSettingsToLegacyStorage(
   versioned: VersionedPlayerSettings,
 ): void {
+  const current = loadUserSettings();
   saveUserSettings({
     graphicsPreset: versioned.settings.graphicsPreset,
     trafficDensity: versioned.settings.trafficDensity,
     tiltSteeringEnabled: versioned.settings.tiltSteeringEnabled,
     scenery: versioned.preferredMap,
     playerCarColor: versioned.selectedVehicleColor,
+    touchSteeringStyle: current.touchSteeringStyle,
   });
 }
 

@@ -6,6 +6,8 @@ import { useGameStore } from '../state/gameStore.ts';
 import {
   GRAPHICS_PRESET_ORDER,
   GRAPHICS_PRESETS,
+  TOUCH_STEERING_STYLE_ORDER,
+  TOUCH_STEERING_STYLES,
   TRAFFIC_DENSITY_ORDER,
   TRAFFIC_DENSITY_PRESETS,
 } from '../state/graphicsSettings.ts';
@@ -128,6 +130,8 @@ export function PauseMenu({ engineRef }: PauseMenuProps) {
   const weatherMode = useGameStore((s) => s.weatherMode);
   const graphicsPreset = useGameStore((s) => s.graphicsPreset);
   const trafficDensity = useGameStore((s) => s.trafficDensity);
+  const touchSteeringStyle = useGameStore((s) => s.touchSteeringStyle);
+  const setTouchSteeringStyle = useGameStore((s) => s.setTouchSteeringStyle);
   const tiltEnabled = useGameStore((s) => s.tiltSteeringEnabled);
   const tiltMessage = useGameStore((s) => s.tiltMessage);
   const diagnosticsOpen = useGameStore((s) => s.diagnosticsOpen);
@@ -348,6 +352,20 @@ export function PauseMenu({ engineRef }: PauseMenuProps) {
                 data-testid={`pause-quality-${id}`}
               >
                 {GRAPHICS_PRESETS[id].label.slice(0, 3)}
+              </button>
+            ))}
+          </div>
+
+          <div className="bento-mini-seg" role="group" aria-label="Touch steering style">
+            {TOUCH_STEERING_STYLE_ORDER.map((id) => (
+              <button
+                key={id}
+                type="button"
+                className={`bento-mini-chip flex-1${touchSteeringStyle === id ? ' is-active' : ''}`}
+                onClick={() => setTouchSteeringStyle(id)}
+                data-testid={`pause-steer-${id}`}
+              >
+                {TOUCH_STEERING_STYLES[id].label}
               </button>
             ))}
           </div>

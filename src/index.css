@@ -1191,9 +1191,9 @@ body,
 .touch-controls {
   display: none;
   position: fixed;
-  left: max(18px, env(safe-area-inset-left));
-  right: max(18px, env(safe-area-inset-right));
-  bottom: max(16px, env(safe-area-inset-bottom));
+  left: max(36px, calc(env(safe-area-inset-left) + 18px));
+  right: max(22px, calc(env(safe-area-inset-right) + 8px));
+  bottom: max(18px, env(safe-area-inset-bottom));
   z-index: 18;
   justify-content: space-between;
   align-items: flex-end;
@@ -1244,13 +1244,94 @@ body,
   display: flex;
   align-items: center;
   justify-content: center;
-  filter: drop-shadow(0 8px 24px rgba(0, 0, 0, 0.6));
-  transition: filter 0.14s ease;
+  /* Static radial backing instead of SVG filter: drop-shadow to avoid per-frame re-rasterization */
+  background: radial-gradient(circle, rgba(6, 8, 14, 0.34) 48%, rgba(6, 8, 14, 0) 72%);
+  transform: translate3d(0, 0, 0);
+}
+
+.touch-wheel-shell::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 49, 38, 0.55);
+  box-shadow: 0 0 18px rgba(255, 49, 38, 0.32);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
 }
 
 .touch-wheel-shell[data-active='true'] {
   cursor: grabbing;
-  filter: drop-shadow(0 0 18px rgba(255, 49, 38, 0.42)) drop-shadow(0 8px 24px rgba(0, 0, 0, 0.6));
+}
+
+.touch-wheel-shell[data-active='true']::before {
+  opacity: 1;
+}
+
+/* Horizon Lightbar horizontal thumb slider steering mode */
+.touch-slider-shell {
+  position: relative;
+  width: 196px;
+  height: 76px;
+  touch-action: none;
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: ew-resize;
+  border-radius: 999px;
+  padding: 0 20px;
+}
+
+.touch-slider-track {
+  position: relative;
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(9, 12, 18, 0.72);
+  border: 1px solid rgba(243, 241, 237, 0.24);
+}
+
+.touch-slider-center-mark {
+  position: absolute;
+  left: 50%;
+  top: -7px;
+  bottom: -7px;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: rgba(243, 241, 237, 0.38);
+}
+
+.touch-slider-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 0;
+  border-radius: 999px;
+  background: rgba(255, 49, 38, 0.85);
+}
+
+.touch-slider-thumb {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 38px;
+  height: 38px;
+  margin-left: -19px;
+  margin-top: -19px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(243, 241, 237, 0.65);
+  background: radial-gradient(circle at 40% 35%, rgba(34, 38, 50, 0.96), rgba(9, 12, 18, 0.98));
+  will-change: transform;
+  transform: translate3d(0, 0, 0);
+}
+
+.touch-slider-shell[data-active='true'] .touch-slider-thumb {
+  border-color: var(--accent);
+  box-shadow: 0 0 14px rgba(255, 49, 38, 0.45);
 }
 
 .touch-wheel-bezel {
@@ -1266,6 +1347,7 @@ body,
   height: 100%;
   transform-origin: center center;
   will-change: transform;
+  transform: translate3d(0, 0, 0);
   pointer-events: none;
 }
 
@@ -1273,6 +1355,12 @@ body,
   width: 100%;
   height: 100%;
   display: block;
+}
+
+.touch-right-zone {
+  pointer-events: auto;
+  touch-action: none;
+  padding: 10px 4px 2px 10px;
 }
 
 .touch-group {
@@ -1298,22 +1386,22 @@ body,
 .touch-btn {
   touch-action: none;
   border-radius: 14px;
-  border: 1.5px solid rgba(243, 241, 237, 0.24);
-  background: rgba(9, 12, 18, 0.56);
-  color: rgba(243, 241, 237, 0.92);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  border: 1.5px solid rgba(243, 241, 237, 0.26);
+  /* Solid translucent obsidian fill (no backdrop-filter blur readbacks over WebGL) */
+  background: rgba(9, 12, 18, 0.72);
+  color: rgba(243, 241, 237, 0.94);
   display: flex;
   align-items: center;
   justify-content: center;
-  cursor: pointer;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.46);
-  transition: transform 0.08s ease, background-color 0.1s ease, border-color 0.1s ease, box-shadow 0.1s ease;
+  user-select: none;
+  -webkit-user-select: none;
+  will-change: transform;
+  transform: translate3d(0, 0, 0);
+  transition: transform 0.06s ease, background-color 0.08s ease, border-color 0.08s ease;
 }
 
-.touch-btn[data-pressed='true'],
-.touch-btn:active {
-  transform: scale(0.95) translateY(3px);
+.touch-btn[data-pressed='true'] {
+  transform: translate3d(0, 3px, 0) scale(0.95);
 }
 
 .touch-boost {
@@ -1321,44 +1409,38 @@ body,
   height: 58px;
   border-radius: 999px;
   color: var(--accent-warm);
-  border-color: rgba(255, 49, 38, 0.48);
-  background: rgba(18, 10, 14, 0.62);
+  border-color: rgba(255, 49, 38, 0.52);
+  background: rgba(22, 10, 14, 0.78);
 }
 
-.touch-boost[data-pressed='true'],
-.touch-boost:active {
+.touch-boost[data-pressed='true'] {
   color: #ffffff;
-  background: rgba(255, 49, 38, 0.48);
+  background: rgba(255, 49, 38, 0.56);
   border-color: var(--accent);
-  box-shadow: 0 0 24px rgba(255, 49, 38, 0.65);
 }
 
 .touch-brake {
   width: 82px;
   height: 86px;
   color: #fca5a5;
-  border-color: rgba(248, 113, 113, 0.36);
+  border-color: rgba(248, 113, 113, 0.42);
 }
 
-.touch-brake[data-pressed='true'],
-.touch-brake:active {
-  background: rgba(220, 38, 38, 0.42);
-  border-color: rgba(252, 165, 165, 0.85);
-  box-shadow: 0 0 20px rgba(239, 68, 68, 0.38);
+.touch-brake[data-pressed='true'] {
+  background: rgba(220, 38, 38, 0.5);
+  border-color: rgba(252, 165, 165, 0.9);
 }
 
 .touch-gas {
   width: 90px;
   height: 114px;
   color: var(--text);
-  border-color: rgba(243, 241, 237, 0.32);
+  border-color: rgba(243, 241, 237, 0.36);
 }
 
-.touch-gas[data-pressed='true'],
-.touch-gas:active {
-  background: rgba(243, 241, 237, 0.2);
-  border-color: rgba(243, 241, 237, 0.85);
-  box-shadow: 0 0 20px rgba(243, 241, 237, 0.28);
+.touch-gas[data-pressed='true'] {
+  background: rgba(243, 241, 237, 0.24);
+  border-color: rgba(243, 241, 237, 0.9);
 }
 
 /* ========================================================================= */
