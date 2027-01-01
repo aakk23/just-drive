@@ -40,6 +40,7 @@ describe('graphicsSettings presets & persistence', () => {
     saveUserSettings(
       {
         graphicsPreset: 'low',
+        fpsLimit: 30,
         tiltSteeringEnabled: true,
         scenery: 'mountain_pass',
         trafficDensity: 'heavy',
@@ -50,6 +51,7 @@ describe('graphicsSettings presets & persistence', () => {
     );
     expect(loadUserSettings(store)).toEqual({
       graphicsPreset: 'low',
+      fpsLimit: 30,
       tiltSteeringEnabled: true,
       scenery: 'mountain_pass',
       trafficDensity: 'heavy',
@@ -66,6 +68,7 @@ describe('graphicsSettings presets & persistence', () => {
       SETTINGS_STORAGE_KEY,
       JSON.stringify({
         graphicsPreset: 'ultra',
+        fpsLimit: 999,
         scenery: 'mars',
         trafficDensity: 'insane',
         playerCarColor: 'ultraviolet',
@@ -73,6 +76,7 @@ describe('graphicsSettings presets & persistence', () => {
       }),
     );
     expect(['high', 'balanced', 'low']).toContain(loadUserSettings(store).graphicsPreset);
+    expect([30, 45, 60, 0]).toContain(loadUserSettings(store).fpsLimit);
     expect(loadUserSettings(store).scenery).toBe('forest');
     expect(loadUserSettings(store).trafficDensity).toBe('rare');
     expect(loadUserSettings(store).playerCarColor).toBe('guards_red');
@@ -80,6 +84,7 @@ describe('graphicsSettings presets & persistence', () => {
 
     store.setItem(SETTINGS_STORAGE_KEY, '{broken');
     expect(['high', 'balanced', 'low']).toContain(loadUserSettings(store).graphicsPreset);
+    expect([30, 45, 60, 0]).toContain(loadUserSettings(store).fpsLimit);
     expect(loadUserSettings(store).trafficDensity).toBe('rare');
     expect(loadUserSettings(store).playerCarColor).toBe('guards_red');
     expect(loadUserSettings(store).touchSteeringStyle).toBe('wheel');

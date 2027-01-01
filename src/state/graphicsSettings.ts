@@ -8,6 +8,20 @@ import { DEFAULT_SCENERY, type SceneryId } from '../world/types.ts';
 export type GraphicsPresetId = 'high' | 'balanced' | 'low';
 export type TrafficDensityId = 'off' | 'rare' | 'moderate' | 'heavy';
 export type TouchSteeringStyle = 'wheel' | 'wheel_drag' | 'slider';
+export type FpsLimitId = 30 | 45 | 60 | 0; // 0 = Unlimited (display refresh rate)
+
+export const FPS_LIMIT_ORDER: readonly FpsLimitId[] = [30, 45, 60, 0];
+
+export const FPS_LIMIT_LABELS: Record<FpsLimitId, string> = {
+  30: '30 FPS',
+  45: '45 FPS',
+  60: '60 FPS',
+  0: 'Max',
+};
+
+export function isFpsLimitId(value: unknown): value is FpsLimitId {
+  return value === 30 || value === 45 || value === 60 || value === 0;
+}
 
 export const TOUCH_STEERING_STYLE_ORDER: readonly TouchSteeringStyle[] = [
   'wheel',
@@ -55,10 +69,13 @@ export interface GraphicsPresetConfig {
   maxPixelRatio: number;
   shadowsEnabled: boolean;
   shadowMapSize: number;
+  shadowRadius: number;
+  shadowUpdateIntervalMs: number; // 0 = every frame
   mirrorsEnabled: boolean;
   mirrorWidth: number;
   mirrorHeight: number;
-  mirrorFrameSkip: number; // 1 = every frame, 2 = 30 Hz half-rate
+  mirrorFrameSkip: number; // Retained for compatibility; time-based interval takes precedence
+  mirrorUpdateIntervalMs: number; // 0 = every frame
   segmentsAhead: number;
   segmentsBehind: number;
   rainScale: number;
@@ -78,10 +95,13 @@ export const GRAPHICS_PRESETS: Record<GraphicsPresetId, GraphicsPresetConfig> = 
     maxPixelRatio: 2.0,
     shadowsEnabled: true,
     shadowMapSize: 1024,
+    shadowRadius: 4.5,
+    shadowUpdateIntervalMs: 0,
     mirrorsEnabled: true,
     mirrorWidth: 512,
     mirrorHeight: 256,
     mirrorFrameSkip: 1,
+    mirrorUpdateIntervalMs: 0,
     segmentsAhead: 9,
     segmentsBehind: 5,
     rainScale: 1.0,
@@ -89,13 +109,16 @@ export const GRAPHICS_PRESETS: Record<GraphicsPresetId, GraphicsPresetConfig> = 
   balanced: {
     id: 'balanced',
     label: 'Balanced',
-    maxPixelRatio: 1.5,
+    maxPixelRatio: 1.15,
     shadowsEnabled: true,
     shadowMapSize: 512,
+    shadowRadius: 2.5,
+    shadowUpdateIntervalMs: 66,
     mirrorsEnabled: true,
-    mirrorWidth: 320,
-    mirrorHeight: 160,
+    mirrorWidth: 256,
+    mirrorHeight: 128,
     mirrorFrameSkip: 2,
+    mirrorUpdateIntervalMs: 55,
     segmentsAhead: 7,
     segmentsBehind: 3,
     rainScale: 0.65,
@@ -106,10 +129,13 @@ export const GRAPHICS_PRESETS: Record<GraphicsPresetId, GraphicsPresetConfig> = 
     maxPixelRatio: 1.0,
     shadowsEnabled: false,
     shadowMapSize: 256,
+    shadowRadius: 2.0,
+    shadowUpdateIntervalMs: 0,
     mirrorsEnabled: false,
     mirrorWidth: 256,
     mirrorHeight: 128,
     mirrorFrameSkip: 2,
+    mirrorUpdateIntervalMs: 0,
     segmentsAhead: 5,
     segmentsBehind: 3,
     rainScale: 0.4,
@@ -120,6 +146,7 @@ export const SETTINGS_STORAGE_KEY = 'just-drive:settings:v1';
 
 export interface UserSettings {
   graphicsPreset: GraphicsPresetId;
+  fpsLimit: FpsLimitId;
   tiltSteeringEnabled: boolean;
   scenery: SceneryId;
   trafficDensity: TrafficDensityId;
@@ -138,16 +165,29 @@ function getDefaultStorage(): StorageLike | null {
   return null;
 }
 
+export function isMobileHardwareProfile(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    (window.innerWidth <= 900 || Boolean(window.matchMedia?.('(pointer: coarse)').matches))
+  );
+}
+
 export function getDefaultGraphicsPreset(): GraphicsPresetId {
-  if (typeof window !== 'undefined' && (window.innerWidth <= 900 || window.matchMedia?.('(pointer: coarse)').matches)) {
+  if (isMobileHardwareProfile()) {
     return 'balanced';
   }
   return 'high';
 }
 
+export function getDefaultFpsLimit(): FpsLimitId {
+  // Default to 60 FPS on mobile/Android to avoid runaway 90/120 Hz thermal throttling.
+  return isMobileHardwareProfile() ? 60 : 0;
+}
+
 export function loadUserSettings(storage: StorageLike | null = getDefaultStorage()): UserSettings {
   const fallback: UserSettings = {
     graphicsPreset: getDefaultGraphicsPreset(),
+    fpsLimit: getDefaultFpsLimit(),
     tiltSteeringEnabled: false,
     scenery: DEFAULT_SCENERY,
     trafficDensity: 'rare',
@@ -185,8 +225,12 @@ export function loadUserSettings(storage: StorageLike | null = getDefaultStorage
       parsed.touchSteeringStyle === 'slider'
         ? parsed.touchSteeringStyle
         : 'wheel';
+    const fpsLimit: FpsLimitId = isFpsLimitId(parsed.fpsLimit)
+      ? parsed.fpsLimit
+      : fallback.fpsLimit;
     return {
       graphicsPreset: preset,
+      fpsLimit,
       tiltSteeringEnabled: Boolean(parsed.tiltSteeringEnabled),
       scenery,
       trafficDensity,

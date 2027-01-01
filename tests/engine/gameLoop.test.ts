@@ -128,4 +128,47 @@ describe('GameLoop fixed-timestep & overflow handling', () => {
     loop.tick(34); // ~2 steps
     expect(reported).toEqual([0, 2]);
   });
+
+  it('caps target FPS cleanly with jitter slack while keeping physics fixed-timestep', () => {
+    const loop = new GameLoop({ onFixedUpdate: () => {}, onRender: () => {} });
+    expect(loop.getTargetFps()).toBe(0);
+    expect(loop.shouldRenderAt(100)).toBe(true);
+
+    loop.setTargetFps(30);
+    expect(loop.getTargetFps()).toBe(30);
+    expect(loop.shouldRenderAt(0)).toBe(true);
+
+    // Simulate internal lastRafRenderMs behavior by running a fake 60 Hz frame check via rAF
+    const origRaf = globalThis.requestAnimationFrame;
+    const origCancel = globalThis.cancelAnimationFrame;
+    const cbs: Array<FrameRequestCallback> = [];
+    globalThis.requestAnimationFrame = (cb) => {
+      cbs.push(cb);
+      return cbs.length;
+    };
+    globalThis.cancelAnimationFrame = () => {};
+
+    let renders = 0;
+    const capped = new GameLoop({
+      onFixedUpdate: () => {},
+      onRender: () => {
+        renders += 1;
+      },
+    });
+    capped.setTargetFps(30);
+    capped.start();
+
+    // Feed 120 Hz frames (every 8.33 ms) over ~100 ms -> should render ~3-4 frames instead of 13.
+    for (let i = 0; i <= 12; i += 1) {
+      const cb = cbs.shift();
+      cb?.(i * (1000 / 120));
+    }
+    capped.stop();
+
+    globalThis.requestAnimationFrame = origRaf;
+    globalThis.cancelAnimationFrame = origCancel;
+
+    expect(renders).toBeLessThanOrEqual(4);
+    expect(renders).toBeGreaterThanOrEqual(3);
+  });
 });

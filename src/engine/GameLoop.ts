@@ -29,6 +29,8 @@ export class GameLoop {
   private running = false;
   private paused = false;
   private lastTimestampMs: number | null = null;
+  private lastRafRenderMs: number | null = null;
+  private targetFps = 0; // 0 = display refresh rate (unlimited)
   private accumulator = 0;
 
   totalSteps = 0;
@@ -99,7 +101,37 @@ export class GameLoop {
 
   resetClock(): void {
     this.lastTimestampMs = null;
+    this.lastRafRenderMs = null;
     this.accumulator = 0;
+  }
+
+  /**
+   * Limits rendered frames per second (`0` = uncapped display refresh rate).
+   * Physics remains fixed-timestep (`FIXED_DT = 1/60s`) inside `tick()`.
+   */
+  setTargetFps(fps: number): void {
+    const next = Number.isFinite(fps) && fps > 0 ? Math.max(15, Math.min(240, Math.round(fps))) : 0;
+    if (next !== this.targetFps) {
+      this.targetFps = next;
+      this.lastRafRenderMs = null;
+    }
+  }
+
+  getTargetFps(): number {
+    return this.targetFps;
+  }
+
+  /** Returns true when a rAF callback should execute a render/tick at the configured FPS cap. */
+  shouldRenderAt(timestampMs: number): boolean {
+    if (this.targetFps <= 0) {
+      return true;
+    }
+    if (this.lastRafRenderMs === null) {
+      return true;
+    }
+    const minIntervalMs = 1000 / this.targetFps;
+    // Allow 1.5 ms jitter slack so exact 60/120 Hz display vsync ticks never alternate-skip.
+    return timestampMs - this.lastRafRenderMs >= minIntervalMs - 1.5;
   }
 
   /**
@@ -188,7 +220,10 @@ export class GameLoop {
       if (!this.running) {
         return;
       }
-      this.tick(timestampMs);
+      if (this.shouldRenderAt(timestampMs)) {
+        this.lastRafRenderMs = timestampMs;
+        this.tick(timestampMs);
+      }
       this.scheduleNextFrame();
     });
   }

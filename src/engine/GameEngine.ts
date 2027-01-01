@@ -18,6 +18,7 @@ import {
   getNextGraphicsPreset,
   getNextTrafficDensity,
   loadUserSettings,
+  type FpsLimitId,
   type GraphicsPresetId,
   type TrafficDensityId,
 } from '../state/graphicsSettings.ts';
@@ -41,6 +42,7 @@ export interface EngineUiCallbacks {
   onWeatherModeChange: (mode: WeatherMode) => void;
   onSceneryChange: (scenery: SceneryId) => void;
   onGraphicsPresetChange: (preset: GraphicsPresetId) => void;
+  onFpsLimitChange?: (fpsLimit: FpsLimitId) => void;
   onTrafficDensityChange: (density: TrafficDensityId) => void;
   onPlayerCarColorChange: (color: PlayerCarColorId) => void;
   onTiltChange: (enabled: boolean, message: string | null) => void;
@@ -87,6 +89,7 @@ export class GameEngine {
   private railCrashCooldownS = 0;
   private recentCarCrashTimerS = 0;
   private graphicsPreset: GraphicsPresetId;
+  private fpsLimit: FpsLimitId;
   private trafficDensity: TrafficDensityId;
   private playerCarColor: PlayerCarColorId;
   private disposed = false;
@@ -95,6 +98,7 @@ export class GameEngine {
     this.uiCallbacks = uiCallbacks;
     const initialSettings = loadUserSettings();
     this.graphicsPreset = initialSettings.graphicsPreset;
+    this.fpsLimit = initialSettings.fpsLimit;
     this.trafficDensity = initialSettings.trafficDensity;
     this.playerCarColor = initialSettings.playerCarColor;
 
@@ -260,6 +264,7 @@ export class GameEngine {
       window.addEventListener('keydown', this.handleGlobalAudioKey);
       window.addEventListener('beforeunload', this.handleBeforeUnload);
       document.addEventListener('visibilitychange', this.handleVisibilityChange);
+      this.syncLoopTargetFps();
       this.gameLoop.start();
     }
   }
@@ -366,12 +371,30 @@ export class GameEngine {
   applyGraphicsPreset(presetId: GraphicsPresetId, playClick = true): void {
     this.graphicsPreset = presetId;
     const preset = GRAPHICS_PRESETS[presetId];
-    this.renderer.setQualitySettings(preset.maxPixelRatio, preset.shadowsEnabled);
+    this.renderer.setQualitySettings(
+      preset.maxPixelRatio,
+      preset.shadowsEnabled,
+      preset.shadowUpdateIntervalMs === 0,
+    );
     this.sceneManager.applyGraphicsPreset(preset, this.renderer.threeRenderer ?? undefined);
     if (playClick) {
       this.audio.playUiClick();
     }
     this.uiCallbacks.onGraphicsPresetChange(presetId);
+  }
+
+  setFpsLimit(fpsLimit: FpsLimitId, playClick = true): void {
+    this.fpsLimit = fpsLimit;
+    this.syncLoopTargetFps();
+    if (playClick) {
+      this.audio.playUiClick();
+    }
+    this.uiCallbacks.onFpsLimitChange?.(fpsLimit);
+  }
+
+  private syncLoopTargetFps(): void {
+    // Keep the idle Start Menu cool at 30 FPS; use the player's chosen FPS limit while driving.
+    this.gameLoop.setTargetFps(this.started ? this.fpsLimit : 30);
   }
 
   cycleTrafficDensity(): void {
@@ -444,6 +467,7 @@ export class GameEngine {
     this.tryLockLandscape();
     this.started = true;
     this.userPaused = false;
+    this.syncLoopTargetFps();
     this.lastRecordedRunMeters = 0;
     this.validRunMeters = 0;
     this.lastTelemetryMeters = 0;
@@ -470,6 +494,7 @@ export class GameEngine {
     this.audio.playUiClick();
     this.started = false;
     this.userPaused = false;
+    this.syncLoopTargetFps();
     this.inputManager.clearAll();
     this.inputManager.detach();
     this.resetVehicle();
@@ -920,8 +945,13 @@ export class GameEngine {
       encounterStopped: this.wrongWay.getPhase() === 'encounter' && (telemetry?.speedMs ?? 0) < 1.2,
     });
 
+    const nowMs = performance.now();
+    if (this.renderer.threeRenderer) {
+      this.sceneManager.updateShadowsIfNeeded(this.renderer.threeRenderer, nowMs);
+    }
+
     if (isCockpit && this.sceneManager.vehicleVisuals.usesGlbInterior() && this.renderer.threeRenderer) {
-      this.sceneManager.updateMirrors(this.renderer.threeRenderer);
+      this.sceneManager.updateMirrors(this.renderer.threeRenderer, nowMs);
     }
 
     this.renderer.render(this.sceneManager.scene, this.cameraManager.camera);

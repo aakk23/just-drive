@@ -36,6 +36,7 @@ export function applyVersionedSettingsToLegacyStorage(
   const current = loadUserSettings();
   saveUserSettings({
     graphicsPreset: versioned.settings.graphicsPreset,
+    fpsLimit: current.fpsLimit,
     trafficDensity: versioned.settings.trafficDensity,
     tiltSteeringEnabled: versioned.settings.tiltSteeringEnabled,
     scenery: versioned.preferredMap,

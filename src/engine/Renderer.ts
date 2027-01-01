@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import type { RendererDiagnostics } from '../diagnostics/types.ts';
 import { extractRendererStrings, probeWebGL2 } from '../diagnostics/webgl.ts';
+import { isNativeAndroid } from '../platform/nativeBridge.ts';
+import { isMobileHardwareProfile } from '../state/graphicsSettings.ts';
 
 export interface RendererEvents {
   onContextLost: () => void;
@@ -58,11 +60,12 @@ export class Renderer {
     }
 
     try {
+      const mobileGpu = isNativeAndroid() || isMobileHardwareProfile();
       const renderer = new THREE.WebGLRenderer({
         canvas: this.canvas,
         context: probe.context,
-        antialias: true,
-        powerPreference: 'high-performance',
+        antialias: !mobileGpu,
+        powerPreference: mobileGpu ? 'default' : 'high-performance',
       });
       this.renderer = renderer;
       this.configureRenderer(renderer);
@@ -91,12 +94,13 @@ export class Renderer {
     }
   }
 
-  setQualitySettings(maxPixelRatio: number, shadowsEnabled: boolean): void {
+  setQualitySettings(maxPixelRatio: number, shadowsEnabled: boolean, shadowAutoUpdate = true): void {
     this.maxPixelRatio = Math.max(0.75, Math.min(MAX_PIXEL_RATIO, maxPixelRatio));
     this.shadowsEnabled = shadowsEnabled;
     if (this.renderer && !this.contextLost) {
       this.renderer.shadowMap.enabled = shadowsEnabled;
-      this.renderer.shadowMap.needsUpdate = true;
+      this.renderer.shadowMap.autoUpdate = shadowsEnabled && shadowAutoUpdate;
+      this.renderer.shadowMap.needsUpdate = shadowsEnabled;
       this.updateSize();
     }
   }

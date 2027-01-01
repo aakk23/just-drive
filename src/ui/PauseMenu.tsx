@@ -4,7 +4,6 @@ import type { GameEngine } from '../engine/GameEngine.ts';
 import { formatDistanceKm } from '../state/driveRecords.ts';
 import { useGameStore } from '../state/gameStore.ts';
 import {
-  GRAPHICS_PRESET_ORDER,
   GRAPHICS_PRESETS,
   TOUCH_STEERING_STYLE_ORDER,
   TOUCH_STEERING_STYLES,
@@ -129,6 +128,8 @@ export function PauseMenu({ engineRef }: PauseMenuProps) {
   const headlightsOn = useGameStore((s) => s.headlightsOn);
   const weatherMode = useGameStore((s) => s.weatherMode);
   const graphicsPreset = useGameStore((s) => s.graphicsPreset);
+  const fpsLimit = useGameStore((s) => s.fpsLimit);
+  const setGraphicsOpen = useGameStore((s) => s.setGraphicsOpen);
   const trafficDensity = useGameStore((s) => s.trafficDensity);
   const touchSteeringStyle = useGameStore((s) => s.touchSteeringStyle);
   const setTouchSteeringStyle = useGameStore((s) => s.setTouchSteeringStyle);
@@ -342,19 +343,15 @@ export function PauseMenu({ engineRef }: PauseMenuProps) {
             </button>
           </div>
 
-          <div className="bento-mini-seg" role="group" aria-label="Graphics quality">
-            {GRAPHICS_PRESET_ORDER.map((id) => (
-              <button
-                key={id}
-                type="button"
-                className={`bento-mini-chip flex-1${graphicsPreset === id ? ' is-active' : ''}`}
-                onClick={() => engine?.applyGraphicsPreset(id, true)}
-                data-testid={`pause-quality-${id}`}
-              >
-                {GRAPHICS_PRESETS[id].label.slice(0, 3)}
-              </button>
-            ))}
-          </div>
+          <button
+            type="button"
+            className="bento-mini-chip w-full"
+            onClick={() => setGraphicsOpen(true)}
+            data-testid="pause-btn-graphics"
+          >
+            Graphics · {GRAPHICS_PRESETS[graphicsPreset].label.slice(0, 3)} ·{' '}
+            {fpsLimit === 0 ? 'MAX' : `${fpsLimit} FPS`}
+          </button>
 
           <div className="bento-mini-seg" role="group" aria-label="Touch steering style">
             {TOUCH_STEERING_STYLE_ORDER.map((id) => (

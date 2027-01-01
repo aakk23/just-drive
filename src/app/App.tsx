@@ -21,6 +21,9 @@ import { TouchControls } from '../ui/TouchControls.tsx';
 const PauseMenu = lazy(() =>
   import('../ui/PauseMenu.tsx').then((m) => ({ default: m.PauseMenu })),
 );
+const GraphicsSettingsDialog = lazy(() =>
+  import('../ui/GraphicsSettingsDialog.tsx').then((m) => ({ default: m.GraphicsSettingsDialog })),
+);
 const DiagnosticsOverlay = lazy(() =>
   import('../ui/DiagnosticsOverlay.tsx').then((m) => ({ default: m.DiagnosticsOverlay })),
 );
@@ -51,6 +54,7 @@ const AndroidUpdateDialog = lazy(() =>
 
 function LazyOverlays({ engineRef }: { engineRef: React.RefObject<GameEngine | null> }) {
   const paused = useGameStore((s) => s.paused);
+  const graphicsOpen = useGameStore((s) => s.graphicsOpen);
   const diagnosticsOpen = useGameStore((s) => s.diagnosticsOpen);
   const statsOpen = useGameStore((s) => s.statsOpen);
   const {
@@ -65,6 +69,7 @@ function LazyOverlays({ engineRef }: { engineRef: React.RefObject<GameEngine | n
   return (
     <Suspense fallback={null}>
       {paused && <PauseMenu engineRef={engineRef} />}
+      {graphicsOpen && <GraphicsSettingsDialog engineRef={engineRef} />}
       {diagnosticsOpen && <DiagnosticsOverlay engineRef={engineRef} />}
       {loginOpen && <LoginDialog />}
       {createAccountOpen && <CreateAccountDialog />}
@@ -111,6 +116,10 @@ function NativeLifecycleBridge({ engineRef }: { engineRef: React.RefObject<GameE
     const cleanup = registerNativeLifecycleListeners({
       onBackButton: () => {
         const store = useGameStore.getState();
+        if (store.graphicsOpen) {
+          store.setGraphicsOpen(false);
+          return;
+        }
         if (store.diagnosticsOpen) {
           store.toggleDiagnostics();
           return;
@@ -214,6 +223,7 @@ export function App() {
       setWeatherMode,
       setScenery,
       setGraphicsPreset,
+      setFpsLimit,
       setTrafficDensity,
       setPlayerCarColor,
       setTiltState,
@@ -235,6 +245,7 @@ export function App() {
       onWeatherModeChange: (mode) => setWeatherMode(mode),
       onSceneryChange: (scenery) => setScenery(scenery),
       onGraphicsPresetChange: (preset) => setGraphicsPreset(preset),
+      onFpsLimitChange: (limit) => setFpsLimit(limit),
       onTrafficDensityChange: (density) => setTrafficDensity(density),
       onPlayerCarColorChange: (color) => setPlayerCarColor(color),
       onTiltChange: (enabled, msg) => setTiltState(enabled, msg),

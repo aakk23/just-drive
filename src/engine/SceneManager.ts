@@ -57,6 +57,11 @@ export class SceneManager {
   private cityValley: CityValley | null = null;
   private mirrorFrameSkip = 1;
   private mirrorFrameCounter = 0;
+  private mirrorUpdateIntervalMs = 0;
+  private lastMirrorUpdateMs = 0;
+  private shadowUpdateIntervalMs = 0;
+  private lastShadowUpdateMs = 0;
+  private lastShadowPos = new THREE.Vector3(Number.NaN, Number.NaN, Number.NaN);
   private readonly hemi: THREE.HemisphereLight;
   private readonly moonKey: THREE.DirectionalLight;
   private readonly normalFogColor = new THREE.Color('#0d1729');
@@ -417,6 +422,10 @@ export class SceneManager {
   /** Applies graphics quality preset live (shadow map size, mirror RT resolution, rain count). */
   applyGraphicsPreset(preset: GraphicsPresetConfig, renderer?: THREE.WebGLRenderer): void {
     this.moonKey.castShadow = preset.shadowsEnabled;
+    this.moonKey.shadow.radius = preset.shadowRadius;
+    this.shadowUpdateIntervalMs = preset.shadowUpdateIntervalMs;
+    this.lastShadowUpdateMs = 0;
+    this.lastShadowPos.set(Number.NaN, Number.NaN, Number.NaN);
     if (
       this.moonKey.shadow.mapSize.x !== preset.shadowMapSize ||
       this.moonKey.shadow.mapSize.y !== preset.shadowMapSize
@@ -428,6 +437,8 @@ export class SceneManager {
 
     this.mirrorsEnabled = preset.mirrorsEnabled;
     this.mirrorFrameSkip = preset.mirrorFrameSkip;
+    this.mirrorUpdateIntervalMs = preset.mirrorUpdateIntervalMs;
+    this.lastMirrorUpdateMs = 0;
     this.worldStreamer.setWindowSize(preset.segmentsAhead, preset.segmentsBehind);
     if (preset.mirrorsEnabled) {
       if (this.mirrorRT.width !== preset.mirrorWidth || this.mirrorRT.height !== preset.mirrorHeight) {
@@ -442,18 +453,46 @@ export class SceneManager {
 
     this.rainSystem.setDensityScale(preset.rainScale);
     if (renderer) {
+      renderer.shadowMap.autoUpdate = preset.shadowsEnabled && preset.shadowUpdateIntervalMs === 0;
+      renderer.shadowMap.needsUpdate = preset.shadowsEnabled;
       this.pixelRatio = renderer.getPixelRatio();
     }
   }
 
+  /**
+   * Time/distance-based shadow map updater so mobile Balanced preset refreshes shadows at ~15 Hz
+   * (or when moving >= 1.5 m) instead of re-rasterizing the entire pine forest every single frame.
+   */
+  updateShadowsIfNeeded(renderer: THREE.WebGLRenderer, nowMs: number): void {
+    if (!this.moonKey.castShadow || this.shadowUpdateIntervalMs <= 0) {
+      return;
+    }
+    const p = this.vehicleVisuals.root.position;
+    const movedSq = Number.isNaN(this.lastShadowPos.x)
+      ? Infinity
+      : p.distanceToSquared(this.lastShadowPos);
+    if (movedSq >= 2.25 || nowMs - this.lastShadowUpdateMs >= this.shadowUpdateIntervalMs) {
+      this.lastShadowUpdateMs = nowMs;
+      this.lastShadowPos.copy(p);
+      renderer.shadowMap.needsUpdate = true;
+    }
+  }
+
   /** Renders the rear highway/traffic into the shared Porsche interior mirror render target. */
-  updateMirrors(renderer: THREE.WebGLRenderer): void {
+  updateMirrors(renderer: THREE.WebGLRenderer, nowMs: number = performance.now()): void {
     if (!this.mirrorsEnabled) {
       return;
     }
-    this.mirrorFrameCounter += 1;
-    if (this.mirrorFrameSkip > 1 && this.mirrorFrameCounter % this.mirrorFrameSkip !== 0) {
-      return;
+    if (this.mirrorUpdateIntervalMs > 0) {
+      if (this.lastMirrorUpdateMs > 0 && nowMs - this.lastMirrorUpdateMs < this.mirrorUpdateIntervalMs) {
+        return;
+      }
+      this.lastMirrorUpdateMs = nowMs;
+    } else {
+      this.mirrorFrameCounter += 1;
+      if (this.mirrorFrameSkip > 1 && this.mirrorFrameCounter % this.mirrorFrameSkip !== 0) {
+        return;
+      }
     }
     const carRoot = this.vehicleVisuals.root;
     carRoot.updateMatrixWorld(true);

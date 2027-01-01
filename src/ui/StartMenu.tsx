@@ -2,7 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import type { GameEngine } from '../engine/GameEngine.ts';
 import { formatDistanceKm } from '../state/driveRecords.ts';
 import { useGameStore } from '../state/gameStore.ts';
-import { GRAPHICS_PRESETS, TRAFFIC_DENSITY_PRESETS } from '../state/graphicsSettings.ts';
+import {
+  GRAPHICS_PRESETS,
+  TRAFFIC_DENSITY_PRESETS,
+} from '../state/graphicsSettings.ts';
 import { PLAYER_CAR_COLOR_MAP } from '../vehicle/vehicleColors.ts';
 import { SCENERY_OPTIONS } from '../world/types.ts';
 import { useAndroidUpdaterStore } from '../updater/apkUpdateService.ts';
@@ -37,6 +40,8 @@ export function StartMenu({ engineRef }: StartMenuProps) {
   const weatherMode = useGameStore((s) => s.weatherMode);
   const scenery = useGameStore((s) => s.scenery);
   const graphicsPreset = useGameStore((s) => s.graphicsPreset);
+  const fpsLimit = useGameStore((s) => s.fpsLimit);
+  const setGraphicsOpen = useGameStore((s) => s.setGraphicsOpen);
   const trafficDensity = useGameStore((s) => s.trafficDensity);
   const playerCarColor = useGameStore((s) => s.playerCarColor);
   const records = useGameStore((s) => s.records);
@@ -201,12 +206,16 @@ export function StartMenu({ engineRef }: StartMenuProps) {
               <button
                 type="button"
                 className="setup-mini-btn"
-                onClick={() => engineRef.current?.cycleGraphicsPreset()}
-                data-testid="start-btn-quality"
+                onClick={() => {
+                  setSetupOpen(false);
+                  setGraphicsOpen(true);
+                }}
+                data-testid="start-btn-graphics"
               >
-                <span className="setup-mini-label">Quality</span>
+                <span className="setup-mini-label">Graphics</span>
                 <span className="setup-mini-val">
-                  {GRAPHICS_PRESETS[graphicsPreset].label.toUpperCase()}
+                  {GRAPHICS_PRESETS[graphicsPreset].label.toUpperCase().slice(0, 3)} ·{' '}
+                  {fpsLimit === 0 ? 'MAX' : `${fpsLimit}`}
                 </span>
               </button>
             </div>

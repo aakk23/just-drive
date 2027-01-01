@@ -7,6 +7,7 @@ import type { SceneryId } from '../world/types.ts';
 import {
   loadUserSettings,
   saveUserSettings,
+  type FpsLimitId,
   type GraphicsPresetId,
   type TouchSteeringStyle,
   type TrafficDensityId,
@@ -63,6 +64,7 @@ interface GameUiState {
   loadingProgress: number;
   assetsReady: boolean;
   diagnosticsOpen: boolean;
+  graphicsOpen: boolean;
   statsOpen: boolean;
   statsTab: HubTabId;
   started: boolean;
@@ -72,6 +74,7 @@ interface GameUiState {
   weatherMode: WeatherMode;
   scenery: SceneryId;
   graphicsPreset: GraphicsPresetId;
+  fpsLimit: FpsLimitId;
   trafficDensity: TrafficDensityId;
   playerCarColor: PlayerCarColorId;
   touchSteeringStyle: TouchSteeringStyle;
@@ -95,6 +98,7 @@ interface GameUiState {
   setContextRecoveryTimedOut: (timedOut: boolean) => void;
   setLoadingProgress: (progress: number, ready: boolean) => void;
   toggleDiagnostics: () => void;
+  setGraphicsOpen: (open: boolean) => void;
   toggleStatsMenu: () => void;
   setStatsOpen: (open: boolean) => void;
   setStatsTab: (tab: HubTabId) => void;
@@ -106,6 +110,7 @@ interface GameUiState {
   setWeatherMode: (mode: WeatherMode) => void;
   setScenery: (scenery: SceneryId) => void;
   setGraphicsPreset: (preset: GraphicsPresetId) => void;
+  setFpsLimit: (fpsLimit: FpsLimitId) => void;
   setTrafficDensity: (density: TrafficDensityId) => void;
   setPlayerCarColor: (color: PlayerCarColorId) => void;
   setTouchSteeringStyle: (style: TouchSteeringStyle) => void;
@@ -139,6 +144,7 @@ export const useGameStore = create<GameUiState>((set) => ({
   loadingProgress: 15,
   assetsReady: false,
   diagnosticsOpen: false, // Closed by default so the cockpit highway view stays minimal & cinematic
+  graphicsOpen: false,
   statsOpen: false,
   statsTab: 'overview',
   started: false,
@@ -148,6 +154,7 @@ export const useGameStore = create<GameUiState>((set) => ({
   weatherMode: 'dynamic',
   scenery: initialSettings.scenery,
   graphicsPreset: initialSettings.graphicsPreset,
+  fpsLimit: initialSettings.fpsLimit,
   trafficDensity: initialSettings.trafficDensity,
   playerCarColor: initialSettings.playerCarColor,
   touchSteeringStyle: initialSettings.touchSteeringStyle,
@@ -192,6 +199,7 @@ export const useGameStore = create<GameUiState>((set) => ({
       };
     }),
   toggleDiagnostics: () => set((state) => ({ diagnosticsOpen: !state.diagnosticsOpen })),
+  setGraphicsOpen: (graphicsOpen) => set({ graphicsOpen }),
   toggleStatsMenu: () => set((state) => ({ statsOpen: !state.statsOpen })),
   setStatsOpen: (statsOpen) => set({ statsOpen }),
   setStatsTab: (statsTab) => set({ statsTab }),
@@ -218,6 +226,7 @@ export const useGameStore = create<GameUiState>((set) => ({
     set((state) => {
       saveUserSettings({
         graphicsPreset: state.graphicsPreset,
+        fpsLimit: state.fpsLimit,
         tiltSteeringEnabled: state.tiltSteeringEnabled,
         scenery,
         trafficDensity: state.trafficDensity,
@@ -231,6 +240,7 @@ export const useGameStore = create<GameUiState>((set) => ({
     set((state) => {
       saveUserSettings({
         graphicsPreset,
+        fpsLimit: state.fpsLimit,
         tiltSteeringEnabled: state.tiltSteeringEnabled,
         scenery: state.scenery,
         trafficDensity: state.trafficDensity,
@@ -240,10 +250,24 @@ export const useGameStore = create<GameUiState>((set) => ({
       void progressService.recordSettingPatch({ settings: { graphicsPreset } });
       return { graphicsPreset };
     }),
+  setFpsLimit: (fpsLimit) =>
+    set((state) => {
+      saveUserSettings({
+        graphicsPreset: state.graphicsPreset,
+        fpsLimit,
+        tiltSteeringEnabled: state.tiltSteeringEnabled,
+        scenery: state.scenery,
+        trafficDensity: state.trafficDensity,
+        playerCarColor: state.playerCarColor,
+        touchSteeringStyle: state.touchSteeringStyle,
+      });
+      return { fpsLimit };
+    }),
   setTrafficDensity: (trafficDensity) =>
     set((state) => {
       saveUserSettings({
         graphicsPreset: state.graphicsPreset,
+        fpsLimit: state.fpsLimit,
         tiltSteeringEnabled: state.tiltSteeringEnabled,
         scenery: state.scenery,
         trafficDensity,
@@ -257,6 +281,7 @@ export const useGameStore = create<GameUiState>((set) => ({
     set((state) => {
       saveUserSettings({
         graphicsPreset: state.graphicsPreset,
+        fpsLimit: state.fpsLimit,
         tiltSteeringEnabled: state.tiltSteeringEnabled,
         scenery: state.scenery,
         trafficDensity: state.trafficDensity,
@@ -270,6 +295,7 @@ export const useGameStore = create<GameUiState>((set) => ({
     set((state) => {
       saveUserSettings({
         graphicsPreset: state.graphicsPreset,
+        fpsLimit: state.fpsLimit,
         tiltSteeringEnabled: state.tiltSteeringEnabled,
         scenery: state.scenery,
         trafficDensity: state.trafficDensity,
@@ -282,6 +308,7 @@ export const useGameStore = create<GameUiState>((set) => ({
     set((state) => {
       saveUserSettings({
         graphicsPreset: state.graphicsPreset,
+        fpsLimit: state.fpsLimit,
         tiltSteeringEnabled,
         scenery: state.scenery,
         trafficDensity: state.trafficDensity,
