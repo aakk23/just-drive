@@ -62,6 +62,7 @@ export class SceneManager {
   private shadowUpdateIntervalMs = 0;
   private lastShadowUpdateMs = 0;
   private lastShadowPos = new THREE.Vector3(Number.NaN, Number.NaN, Number.NaN);
+  private detailedRoadEnabled = true;
   private readonly hemi: THREE.HemisphereLight;
   private readonly moonKey: THREE.DirectionalLight;
   private readonly normalFogColor = new THREE.Color('#0d1729');
@@ -377,7 +378,10 @@ export class SceneManager {
     this.envTexture = createMoonlitEnvTexture(renderer);
     // Do NOT set scene.environment globally — scoping envMap avoids compiling heavy
     // ENVMAP_PMREM PBR shaders for matte trees, bushes, terrain, shoulders, and trim.
-    this.roadAssets.asphaltMat.envMap = this.envTexture;
+    this.roadAssets.asphaltMat.envMap = this.detailedRoadEnabled ? this.envTexture : null;
+    this.roadAssets.asphaltMat.normalMap = this.detailedRoadEnabled
+      ? this.asphaltTextures.normalMap
+      : null;
     this.roadAssets.asphaltMat.needsUpdate = true;
     this.roadAssets.guardrailMat.envMap = this.envTexture;
     this.roadAssets.guardrailMat.envMapIntensity = 0.85;
@@ -452,6 +456,20 @@ export class SceneManager {
     }
 
     this.rainSystem.setDensityScale(preset.rainScale);
+
+    // Strip tangent-space normalMap and PMREM envMap on Low preset to maximize battery/thermal savings.
+    this.detailedRoadEnabled = preset.id !== 'low';
+    const nextNormalMap = this.detailedRoadEnabled ? this.asphaltTextures.normalMap : null;
+    const nextEnvMap = this.detailedRoadEnabled ? this.envTexture : null;
+    if (
+      this.roadAssets.asphaltMat.normalMap !== nextNormalMap ||
+      this.roadAssets.asphaltMat.envMap !== nextEnvMap
+    ) {
+      this.roadAssets.asphaltMat.normalMap = nextNormalMap;
+      this.roadAssets.asphaltMat.envMap = nextEnvMap;
+      this.roadAssets.asphaltMat.needsUpdate = true;
+    }
+
     if (renderer) {
       renderer.shadowMap.autoUpdate = preset.shadowsEnabled && preset.shadowUpdateIntervalMs === 0;
       renderer.shadowMap.needsUpdate = preset.shadowsEnabled;
@@ -460,18 +478,27 @@ export class SceneManager {
   }
 
   /**
-   * Time/distance-based shadow map updater so mobile Balanced preset refreshes shadows at ~15 Hz
-   * (or when moving >= 1.5 m) instead of re-rasterizing the entire pine forest every single frame.
+   * Time/distance-based shadow map updater so mobile Balanced preset never exceeds its
+   * interval cap (~11 Hz max while driving, ~4 Hz idle) instead of re-rasterizing the
+   * entire pine forest every single frame.
    */
   updateShadowsIfNeeded(renderer: THREE.WebGLRenderer, nowMs: number): void {
     if (!this.moonKey.castShadow || this.shadowUpdateIntervalMs <= 0) {
       return;
     }
     const p = this.vehicleVisuals.root.position;
-    const movedSq = Number.isNaN(this.lastShadowPos.x)
-      ? Infinity
-      : p.distanceToSquared(this.lastShadowPos);
-    if (movedSq >= 2.25 || nowMs - this.lastShadowUpdateMs >= this.shadowUpdateIntervalMs) {
+    if (Number.isNaN(this.lastShadowPos.x)) {
+      this.lastShadowUpdateMs = nowMs;
+      this.lastShadowPos.copy(p);
+      renderer.shadowMap.needsUpdate = true;
+      return;
+    }
+    const elapsed = nowMs - this.lastShadowUpdateMs;
+    if (elapsed < this.shadowUpdateIntervalMs) {
+      return;
+    }
+    const movedSq = p.distanceToSquared(this.lastShadowPos);
+    if (movedSq >= 0.25 || elapsed >= 250) {
       this.lastShadowUpdateMs = nowMs;
       this.lastShadowPos.copy(p);
       renderer.shadowMap.needsUpdate = true;

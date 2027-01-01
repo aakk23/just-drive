@@ -16,8 +16,8 @@ interface GraphicsSettingsDialogProps {
 
 const QUALITY_DESCRIPTIONS: Record<GraphicsPresetId, string> = {
   high: 'Sharpest resolution, 1024px real-time shadows, full mirrors',
-  balanced: 'Mobile-tuned resolution, 15 Hz soft shadows, 18 Hz mirrors',
-  low: 'Coolest & lightest — shadows and mirrors off for max battery',
+  balanced: 'Mobile-tuned resolution, 11 Hz soft shadows, 14 Hz mirrors',
+  low: 'Coolest & lightest — shadows, mirrors & road normal map off',
 };
 
 const FPS_DESCRIPTIONS: Record<FpsLimitId, string> = {

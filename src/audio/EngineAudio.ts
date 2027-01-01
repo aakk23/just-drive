@@ -60,10 +60,13 @@ export class EngineAudio {
     this.toneFilter.frequency.value = 420;
     this.toneFilter.Q.value = 0.85;
 
-    // Gentle analog exhaust saturation
+    // Gentle analog exhaust saturation (skip 2x oversampling on mobile GPUs/CPUs to save audio DSP watts)
     this.shaper = ctx.createWaveShaper();
     this.shaper.curve = createSoftClipCurve(2.4);
-    this.shaper.oversample = '2x';
+    const isMobile =
+      typeof window !== 'undefined' &&
+      (window.innerWidth <= 900 || Boolean(window.matchMedia?.('(pointer: coarse)').matches));
+    this.shaper.oversample = isMobile ? 'none' : '2x';
 
     const mixer = ctx.createGain();
     mixer.gain.value = 0.42;

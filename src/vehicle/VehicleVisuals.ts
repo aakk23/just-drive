@@ -62,6 +62,8 @@ export class VehicleVisuals {
 
   private headlightsOn = true;
   private lastDashRedrawMs = 0;
+  private readonly prevQuatScratch = new THREE.Quaternion();
+  private readonly currQuatScratch = new THREE.Quaternion();
 
   constructor() {
     // PRESERVED EXACT cockpit camera viewpoint (locked by visual identity spec §7).
@@ -716,19 +718,19 @@ export class VehicleVisuals {
       const pz = prevTelemetry.position.z + (telemetry.position.z - prevTelemetry.position.z) * t;
       this.root.position.set(px, py, pz);
 
-      const pq = new THREE.Quaternion(
+      this.prevQuatScratch.set(
         prevTelemetry.rotation.x,
         prevTelemetry.rotation.y,
         prevTelemetry.rotation.z,
         prevTelemetry.rotation.w,
       );
-      const cq = new THREE.Quaternion(
+      this.currQuatScratch.set(
         telemetry.rotation.x,
         telemetry.rotation.y,
         telemetry.rotation.z,
         telemetry.rotation.w,
       );
-      this.root.quaternion.slerpQuaternions(pq, cq, t);
+      this.root.quaternion.slerpQuaternions(this.prevQuatScratch, this.currQuatScratch, t);
     } else {
       this.root.position.set(telemetry.position.x, telemetry.position.y, telemetry.position.z);
       this.root.quaternion.set(
@@ -818,7 +820,7 @@ export class VehicleVisuals {
       );
     }
 
-    if (nowMs - this.lastDashRedrawMs >= 50) {
+    if (this.cockpitGroup.visible && nowMs - this.lastDashRedrawMs >= 50) {
       this.lastDashRedrawMs = nowMs;
       this.drawDashboard(
         telemetry.speedKmh,

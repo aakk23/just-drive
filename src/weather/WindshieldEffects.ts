@@ -98,6 +98,7 @@ export class WindshieldEffects {
   }
   private accumTime = 0;
   private rngState = 8821;
+  private dryCleared = true;
 
   constructor() {
     const bladeMat = new THREE.MeshLambertMaterial({
@@ -196,12 +197,18 @@ export class WindshieldEffects {
         this.glassMesh.visible = this.glassMat.opacity > 0.01;
       } else {
         this.glassMesh.visible = false;
-        this.drops.length = 0;
-        this.trailCtx.clearRect(0, 0, this.texW, this.texH);
-        this.dropletCtx.clearRect(0, 0, this.texW, this.texH);
+        if (!this.dryCleared) {
+          this.drops.length = 0;
+          this.trailCtx.clearRect(0, 0, this.texW, this.texH);
+          this.dropletCtx.clearRect(0, 0, this.texW, this.texH);
+          this.dropletTexture.needsUpdate = true;
+          this.dryCleared = true;
+        }
       }
       return;
     }
+
+    this.dryCleared = false;
 
     this.glassMesh.visible = true;
     this.glassMat.opacity = Math.min(0.78, 0.30 + rainfall * 0.46);

@@ -48,6 +48,7 @@ export class RoadSpline {
   readonly stepLength = SEGMENT_STEP_M;
   private scenery: SceneryId;
   private readonly anchors = new Map<number, SegmentAnchorState>();
+  private readonly framesCache = new Map<number, RoadFrame[]>();
 
   // Forest max curvature 1/340 m⁻¹ = 0.00294 (PRD §6.6 R = 300–1000 m)
   private readonly maxCurvature = 1 / 340;
@@ -77,6 +78,7 @@ export class RoadSpline {
     }
     this.scenery = scenery;
     this.anchors.clear();
+    this.framesCache.clear();
     this.anchors.set(0, {
       segmentIndex: 0,
       s: 0,
@@ -268,6 +270,26 @@ export class RoadSpline {
       cur = state;
     }
     return { ...cur };
+  }
+
+  /**
+   * Read-only cached segment frames for hot 60 Hz gameplay loops (avoids re-integrating
+   * RK2 splines and allocating ~81 nested frame objects per segment every tick).
+   */
+  getCachedSegmentFrames(segmentIndex: number): readonly RoadFrame[] {
+    const cached = this.framesCache.get(segmentIndex);
+    if (cached) {
+      return cached;
+    }
+    const frames = this.sampleSegmentFrames(segmentIndex);
+    this.framesCache.set(segmentIndex, frames);
+    if (this.framesCache.size > 36) {
+      const oldestKey = this.framesCache.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.framesCache.delete(oldestKey);
+      }
+    }
+    return frames;
   }
 
   /**

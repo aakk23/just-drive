@@ -176,31 +176,64 @@ export class WorldStreamer {
     segmentIndex: number;
   } {
     const isMountain = this.spline.getScenery() === 'mountain_pass';
-    const indices = this.active.size > 0 ? [...this.active.keys()] : [this.currentSegmentIndex];
+    const off = this.rebaser.offset;
+    const ox = off.x;
+    const oy = off.y;
+    const oz = off.z;
+    const px = localPlayerPos.x;
+    const py = localPlayerPos.y;
+    const pz = localPlayerPos.z;
 
     let bestSegIdx = this.currentSegmentIndex;
-    let bestFrame = this.spline.sampleSegmentFrames(this.currentSegmentIndex)[0]!;
-    let bestLocal = this.rebaser.toLocal(bestFrame.position);
+    let bestFrame = this.spline.getCachedSegmentFrames(this.currentSegmentIndex)[0]!;
     let bestDistSq = Infinity;
 
-    for (const idx of indices) {
-      const frames = this.spline.sampleSegmentFrames(idx);
-      for (const frame of frames) {
-        const local = this.rebaser.toLocal(frame.position);
-        const dx = localPlayerPos.x - local.x;
-        const dy = localPlayerPos.y - local.y;
-        const dz = localPlayerPos.z - local.z;
+    const searchSegment = (idx: number) => {
+      const frames = this.spline.getCachedSegmentFrames(idx);
+      for (let i = 0; i < frames.length; i += 1) {
+        const frame = frames[i]!;
+        const dx = px - (frame.position.x + ox);
+        const dy = py - (frame.position.y + oy);
+        const dz = pz - (frame.position.z + oz);
         const d2 = isMountain ? dx * dx + dz * dz + dy * dy * 4 : dx * dx + dz * dz;
         if (d2 < bestDistSq) {
           bestDistSq = d2;
           bestFrame = frame;
-          bestLocal = local;
           bestSegIdx = idx;
         }
       }
+    };
+
+    if (this.active.size > 0) {
+      // Fast path: check current segment and immediate neighbors (zero Set/Array allocation).
+      let foundNearby = false;
+      for (let idx = this.currentSegmentIndex - 1; idx <= this.currentSegmentIndex + 1; idx += 1) {
+        if (this.active.has(idx)) {
+          searchSegment(idx);
+          foundNearby = true;
+        }
+      }
+      // Fallback only if player is somehow outside the ±1 segment window.
+      if (!foundNearby || bestDistSq > 400) {
+        for (const idx of this.active.keys()) {
+          if (idx < this.currentSegmentIndex - 1 || idx > this.currentSegmentIndex + 1) {
+            searchSegment(idx);
+          }
+        }
+      }
+    } else {
+      searchSegment(this.currentSegmentIndex);
     }
 
-    return { frame: bestFrame, localPosition: bestLocal, segmentIndex: bestSegIdx };
+    return {
+      frame: bestFrame,
+      localPosition: {
+        x: bestFrame.position.x + ox,
+        y: bestFrame.position.y + oy,
+        z: bestFrame.position.z + oz,
+      },
+      segmentIndex: bestSegIdx,
+    };
   }
 
   /**

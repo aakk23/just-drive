@@ -57,6 +57,7 @@ export class AudioManager {
   private lastImpactMs = 0;
   private lastPassMs = 0;
   private wasBoosting = false;
+  private ghostAttached = false;
   private suspendedBySystem = false;
   private disposed = false;
 
@@ -440,14 +441,26 @@ export class AudioManager {
     }
     this.wasBoosting = isBoosting;
 
-    // 6. Dedicated horror soundscape controller for wrong-way ghost encounter
+    // 6. Dedicated horror soundscape controller — lazily attach only when approaching the encounter
+    // so normal drives never spin 2 extra oscillators + 2 looping noise beds + 3 filters.
+    const needsGhostAudio =
+      (input.encounterAudioLevel ?? 0) > 0.001 ||
+      input.encounterPhase === 'warning' ||
+      input.encounterPhase === 'ominous_notice' ||
+      input.encounterPhase === 'encounter';
+    if (needsGhostAudio && !this.ghostAttached && this.sfxGain && this.pinkBuffer && this.brownBuffer) {
+      this.ghost.attach(this.ctx, this.sfxGain, this.pinkBuffer, this.brownBuffer);
+      this.ghostAttached = true;
+    }
     const nowPerf = typeof performance !== 'undefined' ? performance.now() : 0;
     const dtSec =
       this.lastUpdatePerfMs > 0
         ? Math.min(0.1, Math.max(0.001, (nowPerf - this.lastUpdatePerfMs) / 1000))
         : 1 / 60;
     this.lastUpdatePerfMs = nowPerf;
-    this.ghost.update(input, dtSec);
+    if (this.ghostAttached) {
+      this.ghost.update(input, dtSec);
+    }
 
     // 7. Realistic filtered-noise rubber wiper swish synced to visual sweep
     if (input.isCockpit && input.wiperActive && input.rainfall > 0.06) {
@@ -612,9 +625,6 @@ export class AudioManager {
       this.boostFilter.connect(this.boostGain);
       this.boostGain.connect(this.sfxGain);
       this.boostSource.start();
-
-      // Attach dedicated horror soundscape controller (reuses existing noise buffers & SFX bus)
-      this.ghost.attach(ctx, this.sfxGain, this.pinkBuffer, this.brownBuffer);
 
       this.applyVolumes();
       this.status = ctx.state === 'running' ? 'running' : 'suspended';

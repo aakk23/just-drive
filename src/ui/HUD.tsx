@@ -42,14 +42,28 @@ export function HUD({ engineRef }: HudProps) {
       const engine = engineRef.current;
       if (!engine) return;
       const p = engine.diagnostics.physics;
-      setReadout({
-        speedKmh: p.speedKmh,
-        gear: p.gear,
-        distanceMeters: p.distanceMeters,
-        boostCharge: p.boostCharge,
-        boostActive: p.boostActive,
+      const nextSpeed = Math.round(p.speedKmh);
+      const nextBoost = Math.round(Math.max(0, Math.min(1, p.boostCharge)) * 100);
+      const nextOdo = Math.floor(p.distanceMeters / 10); // 0.01 km resolution
+      setReadout((prev) => {
+        if (
+          Math.round(prev.speedKmh) === nextSpeed &&
+          prev.gear === p.gear &&
+          Math.floor(prev.distanceMeters / 10) === nextOdo &&
+          Math.round(Math.max(0, Math.min(1, prev.boostCharge)) * 100) === nextBoost &&
+          prev.boostActive === p.boostActive
+        ) {
+          return prev;
+        }
+        return {
+          speedKmh: p.speedKmh,
+          gear: p.gear,
+          distanceMeters: p.distanceMeters,
+          boostCharge: p.boostCharge,
+          boostActive: p.boostActive,
+        };
       });
-    }, 80);
+    }, 100);
     return () => window.clearInterval(id);
   }, [engineRef]);
 

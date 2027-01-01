@@ -39,9 +39,17 @@ export class PorscheGaugeCluster {
   private readonly materials: THREE.Material[] = [];
 
   private lastDrawMs = 0;
+  private lastLeftKey = '';
+  private lastCenterKey = '';
+  private lastRightKey = '';
+  private readonly minDrawIntervalMs: number;
 
   constructor() {
     this.group.name = 'PorscheLiveGaugeCluster';
+    const isMobile =
+      typeof window !== 'undefined' &&
+      (window.innerWidth <= 900 || Boolean(window.matchMedia?.('(pointer: coarse)').matches));
+    this.minDrawIntervalMs = isMobile ? 50 : 33;
 
     this.leftCanvas = document.createElement('canvas');
     this.leftCanvas.width = 256;
@@ -106,7 +114,7 @@ export class PorscheGaugeCluster {
   }
 
   update(input: GaugeUpdateInput, nowMs: number): void {
-    if (nowMs - this.lastDrawMs < 33) {
+    if (nowMs - this.lastDrawMs < this.minDrawIntervalMs) {
       return;
     }
     this.lastDrawMs = nowMs;
@@ -129,11 +137,24 @@ export class PorscheGaugeCluster {
   }
 
   private draw(input: GaugeUpdateInput): void {
-    this.drawSpeedometer(input.speedKmh, input.distanceMeters);
-    this.drawTachometer(input.rpm, input.speedKmh, input.gear);
-    this.drawInfoPod(input);
-    for (const tex of this.textures) {
-      tex.needsUpdate = true;
+    const leftKey = `${Math.round(input.speedKmh)}|${(input.distanceMeters / 1000).toFixed(1)}`;
+    if (leftKey !== this.lastLeftKey) {
+      this.lastLeftKey = leftKey;
+      this.drawSpeedometer(input.speedKmh, input.distanceMeters);
+      if (this.textures[0]) this.textures[0].needsUpdate = true;
+    }
+    const centerKey = `${Math.round(input.rpm / 50)}|${Math.round(input.speedKmh)}|${input.gear}`;
+    if (centerKey !== this.lastCenterKey) {
+      this.lastCenterKey = centerKey;
+      this.drawTachometer(input.rpm, input.speedKmh, input.gear);
+      if (this.textures[1]) this.textures[1].needsUpdate = true;
+    }
+    const deg = Math.round((((-input.headingRad * 180) / Math.PI) % 360 + 360) % 360);
+    const rightKey = `${deg}|${input.headlightsOn ? 1 : 0}|${input.absActive ? 1 : 0}|${input.tcsActive ? 1 : 0}`;
+    if (rightKey !== this.lastRightKey) {
+      this.lastRightKey = rightKey;
+      this.drawInfoPod(input);
+      if (this.textures[2]) this.textures[2].needsUpdate = true;
     }
   }
 
