@@ -28,22 +28,34 @@ export function mapSupabaseUser(user: User | null): AuthUserSummary | null {
 
 /**
  * Ensures a row exists in `public.profiles` for the signed-in user without storing
- * their real Google/OAuth name or email prefix as their public nickname.
+ * their real Google/OAuth name, email prefix, or a potentially taken local guest nickname.
+ * Nickname selection happens explicitly in `completeProfileOnboarding()`.
  */
 export async function ensureUserProfile(
   client: SupabaseClient,
   user: AuthUserSummary,
-  preferredNickname?: string | null,
+  _preferredNickname?: string | null,
 ): Promise<void> {
-  const safeNick = preferredNickname ? validateNickname(preferredNickname) : null;
+  void _preferredNickname;
   await client.from('profiles').upsert(
     {
       id: user.id,
-      display_name: safeNick?.valid ? safeNick.cleaned : null,
+      display_name: null,
       updated_at: new Date().toISOString(),
     },
     { onConflict: 'id', ignoreDuplicates: true },
   );
+}
+
+function mapNicknameError(error: { code?: string; message?: string }, fallback: string): string {
+  const msg = error.message ?? '';
+  if (
+    error.code === '23505' ||
+    /idx_profiles_display_name_unique|already taken|duplicate key/i.test(msg)
+  ) {
+    return 'That nickname is already taken. Please choose another one.';
+  }
+  return msg || fallback;
 }
 
 export interface RemoteProfileMeta {
@@ -118,7 +130,7 @@ export async function completeProfileOnboarding(
     p_consent_version: params.consentVersion ?? 'v1',
   });
   if (error) {
-    throw new Error(error.message || 'Unable to complete profile setup.');
+    throw new Error(mapNicknameError(error, 'Unable to complete profile setup.'));
   }
   const row = data as {
     display_name: string;
@@ -204,7 +216,7 @@ export async function updateRemoteNickname(
     { onConflict: 'id' },
   );
   if (error) {
-    throw new Error(error.message || 'Unable to save nickname.');
+    throw new Error(mapNicknameError(error, 'Unable to save nickname.'));
   }
   return check.cleaned;
 }
