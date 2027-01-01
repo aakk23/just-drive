@@ -180,6 +180,25 @@ export async function equipRemoteCosmetic(
   }
 }
 
+/** Checks whether a nickname is available via the authenticated-only `is_nickname_available` RPC. */
+export async function checkNicknameAvailability(
+  client: SupabaseClient,
+  nickname: string,
+): Promise<boolean> {
+  const check = validateNickname(nickname);
+  if (!check.valid) {
+    return false;
+  }
+  const { data, error } = await client.rpc('is_nickname_available', {
+    p_nickname: check.cleaned,
+  });
+  if (error) {
+    // Do not block the user falsely on transient network errors — DB unique index remains authoritative.
+    return true;
+  }
+  return Boolean(data);
+}
+
 /** Fetches the player's custom nickname (`profiles.display_name`) from Supabase. */
 export async function fetchRemoteNickname(
   client: SupabaseClient,

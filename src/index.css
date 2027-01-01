@@ -3864,6 +3864,14 @@ body,
   color: #fca5a5;
 }
 
+.auth-inline-hint.is-ok {
+  color: var(--ok);
+}
+
+.auth-inline-hint.is-muted {
+  color: var(--muted);
+}
+
 .auth-visibility-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

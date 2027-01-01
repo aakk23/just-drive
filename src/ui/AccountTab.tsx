@@ -13,6 +13,7 @@ import { PLAYER_CAR_COLOR_MAP } from '../vehicle/vehicleColors.ts';
 import { EmblemCrest } from './EmblemCrest.tsx';
 import { getEmblemPlateClass } from './emblemCrestUtils.ts';
 import { EyeIcon, GoogleIcon, PenIcon, ShieldIcon, SyncIcon } from './Icons.tsx';
+import { useNicknameAvailability } from './auth/useNicknameAvailability.ts';
 
 function formatSyncTime(iso: string | null): string {
   if (!iso) return 'Not yet synced';
@@ -59,6 +60,10 @@ export function AccountTab() {
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const nickAvailability = useNicknameAvailability(nickInput, {
+    currentNickname: nickname,
+    active: Boolean(user && nickEditing),
+  });
 
   const awardsSummary = summarizeAwards(new Set(unlocked.map((r) => r.achievementId)));
 
@@ -358,11 +363,18 @@ export function AccountTab() {
                   maxLength={MAX_NICKNAME_LEN}
                   placeholder="Choose nickname"
                   value={nickInput}
-                  onChange={(e) => setNickInput(e.target.value)}
+                  onChange={(e) => {
+                    setNickInput(e.target.value);
+                    setError(null);
+                  }}
                   disabled={busy}
                   autoFocus
                 />
-                <button type="submit" className="auth-btn-accent auth-btn-sm" disabled={busy}>
+                <button
+                  type="submit"
+                  className="auth-btn-accent auth-btn-sm"
+                  disabled={busy || nickAvailability === 'taken' || nickAvailability === 'checking'}
+                >
                   Save
                 </button>
                 <button
@@ -377,6 +389,20 @@ export function AccountTab() {
                   Cancel
                 </button>
               </form>
+            )}
+            {nickEditing && nickAvailability === 'checking' && (
+              <span className="auth-inline-hint is-muted">Checking availability…</span>
+            )}
+            {nickEditing && nickAvailability === 'available' && (
+              <span className="auth-inline-hint is-ok">Nickname available</span>
+            )}
+            {nickEditing && nickAvailability === 'taken' && (
+              <span className="auth-inline-hint" role="alert">
+                This nickname already exists. Please choose another one.
+              </span>
+            )}
+            {nickEditing && error && (
+              <span className="auth-inline-hint" role="alert">{error}</span>
             )}
             {equippedTitleLabel && (
               <span className="stats-hero-title" style={{ marginTop: 0 }}>

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useAuth } from '../../auth/AuthProvider.tsx';
 import { MAX_NICKNAME_LEN, validateNickname } from '../../progress/nickname.ts';
+import { useNicknameAvailability } from './useNicknameAvailability.ts';
 
 /**
  * Mandatory post-auth profile onboarding HUD.
@@ -16,6 +17,9 @@ export function ProfileSetupDialog() {
   const [consented, setConsented] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const availability = useNicknameAvailability(nickname, {
+    active: Boolean(onboardingOpen && user),
+  });
 
   if (!onboardingOpen || !user) {
     return null;
@@ -23,7 +27,12 @@ export function ProfileSetupDialog() {
 
   const nickCheck = nickname.trim().length > 0 ? validateNickname(nickname) : null;
   const canSubmit =
-    Boolean(nickCheck?.valid) && visibility !== null && consented && !busy;
+    Boolean(nickCheck?.valid) &&
+    availability !== 'taken' &&
+    availability !== 'checking' &&
+    visibility !== null &&
+    consented &&
+    !busy;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -95,6 +104,17 @@ export function ProfileSetupDialog() {
             />
             {nickCheck && !nickCheck.valid && (
               <span className="auth-inline-hint">{nickCheck.error}</span>
+            )}
+            {nickCheck?.valid && availability === 'checking' && (
+              <span className="auth-inline-hint is-muted">Checking availability…</span>
+            )}
+            {nickCheck?.valid && availability === 'available' && (
+              <span className="auth-inline-hint is-ok">Nickname available</span>
+            )}
+            {nickCheck?.valid && availability === 'taken' && (
+              <span className="auth-inline-hint" role="alert">
+                This nickname already exists. Please choose another one.
+              </span>
             )}
           </label>
 

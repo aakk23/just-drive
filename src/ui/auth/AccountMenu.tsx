@@ -10,6 +10,7 @@ import { formatDistanceKm } from '../../state/driveRecords.ts';
 import { useGameStore } from '../../state/gameStore.ts';
 import { CloseIcon, PenIcon } from '../Icons.tsx';
 import { EmblemCrest } from '../EmblemCrest.tsx';
+import { useNicknameAvailability } from './useNicknameAvailability.ts';
 
 function formatSyncTime(iso: string | null): string {
   if (!iso) return 'Not yet synced';
@@ -43,6 +44,10 @@ export function AccountMenu() {
   const [retainLocal, setRetainLocal] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const nickAvailability = useNicknameAvailability(nickInput, {
+    currentNickname: nickname,
+    active: accountMenuOpen && nickEditing,
+  });
 
   if (!accountMenuOpen || !user) {
     return null;
@@ -162,7 +167,10 @@ export function AccountMenu() {
                 maxLength={MAX_NICKNAME_LEN}
                 placeholder="Choose nickname"
                 value={nickInput}
-                onChange={(e) => setNickInput(e.target.value)}
+                onChange={(e) => {
+                  setNickInput(e.target.value);
+                  setError(null);
+                }}
                 disabled={busy}
                 data-testid="account-nickname-input"
                 autoFocus
@@ -170,7 +178,7 @@ export function AccountMenu() {
               <button
                 type="submit"
                 className="auth-btn-accent auth-btn-sm"
-                disabled={busy}
+                disabled={busy || nickAvailability === 'taken' || nickAvailability === 'checking'}
                 data-testid="account-nickname-save"
               >
                 Save
@@ -187,6 +195,20 @@ export function AccountMenu() {
                 Cancel
               </button>
             </form>
+          )}
+          {nickEditing && nickAvailability === 'checking' && (
+            <span className="auth-inline-hint is-muted">Checking availability…</span>
+          )}
+          {nickEditing && nickAvailability === 'available' && (
+            <span className="auth-inline-hint is-ok">Nickname available</span>
+          )}
+          {nickEditing && nickAvailability === 'taken' && (
+            <span className="auth-inline-hint" role="alert">
+              This nickname already exists. Please choose another one.
+            </span>
+          )}
+          {nickEditing && error && (
+            <span className="auth-inline-hint" role="alert">{error}</span>
           )}
           {equippedTitleLabel && (
             <p className="stats-hero-title" style={{ marginTop: 0 }}>
