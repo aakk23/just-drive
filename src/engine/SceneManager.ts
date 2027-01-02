@@ -378,7 +378,7 @@ export class SceneManager {
     this.envTexture = createMoonlitEnvTexture(renderer);
     // Do NOT set scene.environment globally — scoping envMap avoids compiling heavy
     // ENVMAP_PMREM PBR shaders for matte trees, bushes, terrain, shoulders, and trim.
-    this.roadAssets.asphaltMat.envMap = this.detailedRoadEnabled ? this.envTexture : null;
+    this.roadAssets.asphaltMat.envMap = this.envTexture;
     this.roadAssets.asphaltMat.normalMap = this.detailedRoadEnabled
       ? this.asphaltTextures.normalMap
       : null;
@@ -457,16 +457,15 @@ export class SceneManager {
 
     this.rainSystem.setDensityScale(preset.rainScale);
 
-    // Strip tangent-space normalMap and PMREM envMap on Low preset to maximize battery/thermal savings.
+    // Strip tangent-space normalMap on Low preset while keeping moonlit envMap so the road stays clearly lit.
     this.detailedRoadEnabled = preset.id !== 'low';
     const nextNormalMap = this.detailedRoadEnabled ? this.asphaltTextures.normalMap : null;
-    const nextEnvMap = this.detailedRoadEnabled ? this.envTexture : null;
     if (
       this.roadAssets.asphaltMat.normalMap !== nextNormalMap ||
-      this.roadAssets.asphaltMat.envMap !== nextEnvMap
+      this.roadAssets.asphaltMat.envMap !== this.envTexture
     ) {
       this.roadAssets.asphaltMat.normalMap = nextNormalMap;
-      this.roadAssets.asphaltMat.envMap = nextEnvMap;
+      this.roadAssets.asphaltMat.envMap = this.envTexture;
       this.roadAssets.asphaltMat.needsUpdate = true;
     }
 

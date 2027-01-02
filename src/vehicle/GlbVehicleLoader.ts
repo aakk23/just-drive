@@ -420,7 +420,7 @@ export async function loadOptionalGlbVehicle(
     // (horizontal flip matches real mirrors; custom sub-crops avoid squashed aspect ratios!).
     if (detectedPorscheRig && mirrorMeshes.length > 0) {
       mirrorLiveMat = new THREE.MeshBasicMaterial({
-        color: '#d4e2f5', // Auto-dimming night mirror tint (tone-mapped with main viewport)
+        color: '#0e141f', // Dark night glass until live mirror texture is bound
         toneMapped: true,
       });
       materials.push(mirrorLiveMat);
@@ -501,6 +501,8 @@ export async function loadOptionalGlbVehicle(
       setMirrorTexture(texture: THREE.Texture | null) {
         if (!mirrorLiveMat) return;
         mirrorLiveMat.map = texture;
+        // Dark auto-dimmed glass when live mirrors are disabled (avoids glaring solid #d4e2f5 white).
+        mirrorLiveMat.color.set(texture ? '#d4e2f5' : '#0e141f');
         mirrorLiveMat.needsUpdate = true;
       },
       setBodyColor(colorId: PlayerCarColorId) {
